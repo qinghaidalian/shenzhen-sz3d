@@ -1,0 +1,38 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    {
+      "id": 1,
+      "severity": "NIT",
+      "title": "仓库存在两个同名 NodeParameterAttribute，设计未指明节点 using 哪个命名空间",
+      "location": "design.md 第四节 / 第七节 1（[NodeParameter] public int CameraIndex）",
+      "problem": "NodeParameterAttribute 同时定义在 Sz3D.Core.Infrastructure.Contracts（INodePlugin.cs）与 Sz3D.Core.Operators（Basic/LoadNode.cs:34）。属性面板反射入口 NodeEditorViewModel.AddNodeInternal 用 using Sz3D.Core.Infrastructure.Contracts，只识别 Contracts 版；既有 Percipio3DCameraNode 亦用 Contracts 版。若新节点误引 Sz3D.Core.Operators 的同名特性，CameraIndex 将不被属性面板识别，参数静默不可编辑。",
+      "fix": "在第七节 1 明确：Camera2DConnectNode.cs 必须 using Sz3D.Core.Infrastructure.Contracts; 的 [NodeParameter]（与 Percipio3DCameraNode 一致），不要引入 Sz3D.Core.Operators 命名空间以免同名歧义。"
+    },
+    {
+      "id": 2,
+      "severity": "NIT",
+      "title": "§九 单元测试缺少承载工程，且测试工程命名与规则不符",
+      "location": "design.md 第九节「可测试性」",
+      "problem": "规则/指南写 RVS.Tests，但实仓测试工程为 tests\\Sz3D.Core.Operators.Tests 与 tests\\Sz3D.Core.Infrastructure.Tests。更关键：LiveCaptureService、PushLiveFrame、Camera2DConnectNode 的单测位于 Presentation.WPF / Plugins.Cameras 层，而仓库没有 Sz3D.Presentation.WPF.Tests 也没有 Sz3D.Plugins.Cameras.Tests，现有两测试工程均不引用这两程序集。设计把这些测试列为可测却未交代落点。",
+      "fix": "第九节补落点：节点单测入（新建）tests\\Sz3D.Plugins.Cameras.Tests，LiveCaptureService/PushLiveFrame 单测入（新建）tests\\Sz3D.Presentation.WPF.Tests，按现有 Sz3D.Core.*.Tests 样式建工程并引用被测程序集；文中 RVS.Tests 措辞统一为 Sz3D.*.Tests。若本次不建工程，显式标注这些单测顺延、本次仅做集成验证。"
+    },
+    {
+      "id": 3,
+      "severity": "NIT",
+      "title": "「Moq 对新增成员默认返回 null」为前瞻假设而非现状已验证",
+      "location": "design.md 第三节「兼容性」段",
+      "problem": "本轮核查：INodeExecutionContext 唯一实现为 UiContext，无手写测试实现、无既有 Mock<INodeExecutionContext>。故新增可空成员不破坏既有编译/测试这一结论成立；但设计把「Moq 默认返回 null」写成既定事实，仓库当前并无该用法样例，属对将来测试的假设。对可空引用成员 Moq DefaultValue.Empty 确返回 null，结论无误但是未来成立而非现状已验证。",
+      "fix": "改为前瞻措辞：新增测试若用 Mock<INodeExecutionContext>，其 LiveFrameSink 在默认 DefaultValue.Empty 下返回 null，无需额外 setup；去掉「若有 mock」的既有暗示。"
+    },
+    {
+      "id": 4,
+      "severity": "NIT",
+      "title": "相机节点与其它产图算子同图时与 ExtractOutputs 的显示互相覆盖未说明",
+      "location": "design.md 第三节/第七节 1（不加输出端口决定）、第八节、第十节边界",
+      "problem": "ExtractOutputs 整图跑完后从各端口挑 byte[] 赋 ImageOutput。相机节点无端口、走旁路 PushLiveFrame 直写 ImageOutput，确能避免被自身端口覆盖。但若同图另有产 byte[] 图像的算子（如 LoadImageNode），RunGraphAsync 末尾 ExtractOutputs 会把该静态图赋给 ImageOutput，与实时帧短暂互相覆盖，造成 2D 视图抖动。第十节只覆盖「多个相机节点」，未覆盖「相机节点 + 其它产图算子同图」。本次实验为单节点场景，概率极低，故为 NIT。",
+      "fix": "第十节补边界：本次约定该节点单独使用；与其它产 byte[] 图像算子同图时 ExtractOutputs 末端赋值可能与实时帧短暂互相覆盖，属已知限制，后续如需共存再引入「实时源优先」显示仲裁。本次不改 ExtractOutputs。"
+    }
+  ],
+  "reviewDoc": "d:\\kiro\\Sz3D\\.agents\\tasks\\camera2d-connect\\design-review.md"
+}

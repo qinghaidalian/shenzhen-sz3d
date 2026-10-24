@@ -126,6 +126,20 @@ public sealed class NodeEditorViewModel : ViewModelBase
     public bool HasImageOutput => ImageOutput is not null;
     public bool HasCloudOutput => CloudOutput is not null;
 
+    private ILiveFrameSink? _liveFrameSink;
+
+    /// <summary>注入实时帧接收器，供执行时透传给采集节点的 <see cref="INodeExecutionContext"/>。</summary>
+    /// <param name="sink">实时帧接收器实现（UI 侧服务）。</param>
+    public void AttachLiveFrameSink(ILiveFrameSink sink) => _liveFrameSink = sink;
+
+    /// <summary>由实时采集服务在 UI 线程调用，推送一帧到 2D 视图。</summary>
+    /// <param name="frame">已 <c>Freeze()</c> 的帧图像。</param>
+    public void PushLiveFrame(BitmapImage frame)
+    {
+        ImageOutput = frame;                       // 复用现有 private setter
+        OnPropertyChanged(nameof(HasImageOutput)); // 触发「无图像输出」提示隐藏
+    }
+
     public NodeEditorViewModel()
     {
         // Nodify 在拖出连接点时已通过 OneWayToSource 回写 PendingConnection.Source
@@ -525,7 +539,7 @@ public sealed class NodeEditorViewModel : ViewModelBase
             foreach (var conn in _graph.Connections.Where(c => c.TargetNodeId == node.Id))
                 store[conn.InputPort] = store.GetValueOrDefault(conn.OutputPort);
 
-            var ctx = new UiContext(node, store, log);
+            var ctx = new UiContext(node, store, log, _liveFrameSink);
             try
             {
                 await node.Instance.ExecuteAsync(ctx, CancellationToken.None);
@@ -590,10 +604,16 @@ public sealed class NodeEditorViewModel : ViewModelBase
     }
 
     /// <summary>执行上下文——把节点的 SetOutput 数据存进本地数据存储供 UI 读取。</summary>
-    private sealed class UiContext(NodeModel node, Dictionary<PortId, object?> store, Action<string, string> log)
+    private sealed class UiContext(
+        NodeModel node,
+        Dictionary<PortId, object?> store,
+        Action<string, string> log,
+        ILiveFrameSink? liveFrameSink)
         : INodeExecutionContext
     {
         public IProgress<NodeProgress> Progress { get; } = new Progress<NodeProgress>(_ => { });
+
+        public ILiveFrameSink? LiveFrameSink => liveFrameSink;
 
         public T GetInput<T>(string portName) =>
             (T)(store.GetValueOrDefault(new PortId(node.Id, portName))

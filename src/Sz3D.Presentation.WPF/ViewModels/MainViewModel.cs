@@ -75,6 +75,8 @@ public sealed class MainViewModel : ViewModelBase
 
     private readonly IFileDialogService _dialogs;
 
+    private readonly LiveCaptureService _liveCapture;
+
     /// <summary>当前已保存项目的完整路径；尚未保存过（新建）时为 <c>null</c>。</summary>
     private string? _currentFilePath;
 
@@ -94,12 +96,18 @@ public sealed class MainViewModel : ViewModelBase
     {
         _dialogs = dialogs;
 
+        _liveCapture = new LiveCaptureService(
+            Editor,
+            capturing => StatusText = capturing ? "实时采集中" : "已停止",
+            (level, msg) => Logs.Add(new LogEntry(Now(), "2d_camera", level, msg)));
+        Editor.AttachLiveFrameSink(_liveCapture);
+
         NewCommand     = new RelayCommand<object>(_ => NewProject());
         LoadCommand    = new RelayCommand<object>(_ => LoadProject());
         SaveCommand    = new RelayCommand<object>(_ => SaveProject());
         SaveAsCommand  = new RelayCommand<object>(_ => SaveProjectAs());
         RunCommand     = new RelayCommand<object>(async _ => await RunGraphAsync());
-        StopCommand    = new RelayCommand<object>(_ => StatusText = "已停止");
+        StopCommand    = new RelayCommand<object>(_ => { _liveCapture.StopAll(); StatusText = "已停止"; });
         RunOnceCommand = new RelayCommand<object>(async _ => await RunGraphAsync());
         ExitCommand    = new RelayCommand<object>(_ => System.Windows.Application.Current?.Shutdown());
 
@@ -143,6 +151,7 @@ public sealed class MainViewModel : ViewModelBase
     /// <summary>新建空白项目：清空画布并复位当前文件路径。</summary>
     private void NewProject()
     {
+        _liveCapture.StopAll();
         Editor.Clear();
         _currentFilePath = null;
         StatusText = "新建项目";
@@ -195,6 +204,7 @@ public sealed class MainViewModel : ViewModelBase
     /// <summary>加载项目：弹出对话框选文件后反序列化并重建画布。</summary>
     private void LoadProject()
     {
+        _liveCapture.StopAll();
         var path = _dialogs.OpenProjectFile();
         if (string.IsNullOrEmpty(path)) return;   // 用户取消
 
@@ -224,8 +234,12 @@ public sealed class MainViewModel : ViewModelBase
         {
             Logs.Add(new LogEntry(Now(), "rvs_kernel", "error", ex.Message));
         }
-        StatusText = "已停止";
+        // 单一数据源：若图里的采集节点已启动实时采集，则显示「实时采集中」，否则「已停止」。
+        StatusText = _liveCapture.IsCapturing ? "实时采集中" : "已停止";
     }
+
+    /// <summary>释放实时采集资源（供窗口关闭时调用），停止采集并释放摄像头。</summary>
+    public void ReleaseLiveResources() => _liveCapture.StopAll();
 
     private static string Now() => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.ffffff");
 }

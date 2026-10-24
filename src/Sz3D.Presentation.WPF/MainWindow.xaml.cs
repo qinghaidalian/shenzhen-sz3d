@@ -70,12 +70,15 @@ public partial class MainWindow : Window
         {
             if (e.PropertyName == nameof(NodeEditorViewModel.CloudOutput))
                 UpdateCloudVisual();
+            else if (e.PropertyName == nameof(NodeEditorViewModel.SelectedNode))
+                ActivatePropertiesPanelForSelection();
         };
 
         // 恢复：默认布局已 inflate、live 内容已建好之后（Loaded）
         Loaded += (_, _) => LoadLayout();
-        // 保存：此刻 DockingManager 仍存活、布局树完整可序列化（Closing）
-        Closing += (_, _) => SaveLayout();
+        // 保存：此刻 DockingManager 仍存活、布局树完整可序列化（Closing）；
+        // 随后释放实时采集资源，确保进程退出前摄像头被释放。
+        Closing += (_, _) => { SaveLayout(); _viewModel.ReleaseLiveResources(); };
     }
 
     private void UpdateCloudVisual()
@@ -182,6 +185,25 @@ public partial class MainWindow : Window
 
     private void OnTogglePanelLog(object sender, RoutedEventArgs e) => TogglePanel(IdLog);
 
+    /// <summary>
+    /// 画布选中节点变化时调用：若当前有选中节点，则把「属性面板」置于其所在 Tab 组的前台
+    /// （被隐藏则先 <see cref="LayoutAnchorable.Show"/>），使用户点中算子后立即看到属性面板。
+    /// 取消选中（<c>SelectedNode == null</c>）时不改动布局，保留用户当前所看的面板。
+    /// </summary>
+    private void ActivatePropertiesPanelForSelection()
+    {
+        if (_viewModel.Editor.SelectedNode is null) return;
+
+        var props = FindAnchorable(IdProps);
+        if (props is null) return;
+
+        if (!props.IsVisible)
+            props.Show();
+
+        // 置于所在 Tab 组前台（等效于点击该 Tab 页）。
+        props.IsSelected = true;
+    }
+
     // ── 资源菜单 ─────────────────────────────
 
     /// <summary>重新扫描插件目录（首版：提示需重启以隔离加载新插件）。</summary>
@@ -235,9 +257,9 @@ public partial class MainWindow : Window
 
     // ── 帮助菜单 ─────────────────────────────
 
-    private void OnOpenHelpDoc(object sender, RoutedEventArgs e) => OpenUrl("https://www.percipio.xyz");
+    private void OnOpenHelpDoc(object sender, RoutedEventArgs e) => OpenUrl("https://www.baidu.com");
 
-    private void OnOpenWebsite(object sender, RoutedEventArgs e) => OpenUrl("https://www.percipio.xyz");
+    private void OnOpenWebsite(object sender, RoutedEventArgs e) => OpenUrl("https://www.baidu.com");
 
     private void OnCheckUpdate(object sender, RoutedEventArgs e)
     {
