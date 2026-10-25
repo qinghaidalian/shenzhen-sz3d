@@ -4,6 +4,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Xml.Serialization;
 using AvalonDock.Core.Serialization;
 using AvalonDock.Core.Serialization.Dto;
@@ -94,8 +95,6 @@ public partial class MainWindow : Window
         {
             if (e.PropertyName == nameof(NodeEditorViewModel.CloudOutput))
                 UpdateCloudGeometry(_viewModel.Editor.CloudOutput);
-            else if (e.PropertyName == nameof(NodeEditorViewModel.SelectedNode))
-                ActivatePropertiesPanelForSelection();
         };
 
         // 注入实时点云 renderer（早于任何 Run）：实时流每帧经服务封送到 UI 线程调用 UpdateLiveCloud。
@@ -233,14 +232,42 @@ public partial class MainWindow : Window
     private void OnTogglePanelLog(object sender, RoutedEventArgs e) => TogglePanel(IdLog);
 
     /// <summary>
-    /// 画布选中节点变化时调用：若当前有选中节点，则把「属性面板」置于其所在 Tab 组的前台
-    /// （被隐藏则先 <see cref="LayoutAnchorable.Show"/>），使用户点中算子后立即看到属性面板。
-    /// 取消选中（<c>SelectedNode == null</c>）时不改动布局，保留用户当前所看的面板。
+    /// 画布左键按下时（隧道阶段，早于 Nodify 更新选中集合）判断点击是否命中某个节点容器
+    /// （<see cref="Nodify.ItemContainer"/>）。命中即把属性面板带到前台。
+    /// <para>
+    /// 直接基于「点到了节点」这一命中事实，而非 <c>SelectedNode</c> 的值变化——后者在
+    /// 重复点选同一节点、或点击一个本已处于多选集合中的节点时都不会变更，会漏触发。
+    /// 分组（<see cref="Nodify.GroupingNode"/>）等非节点容器不激活面板。
+    /// </para>
     /// </summary>
-    private void ActivatePropertiesPanelForSelection()
+    private void OnEditorPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (_viewModel.Editor.SelectedNode is null) return;
+        if (e.OriginalSource is not DependencyObject source) return;
+        if (!IsWithinNodeContainer(source)) return;
 
+        ActivatePropertiesPanel();
+    }
+
+    /// <summary>
+    /// 从命中元素沿可视树上溯，判断是否落在一个承载 <see cref="NodeViewModel"/> 的
+    /// <see cref="Nodify.ItemContainer"/> 内（分组容器的 DataContext 是 GroupViewModel，排除）。
+    /// </summary>
+    private static bool IsWithinNodeContainer(DependencyObject source)
+    {
+        for (var node = source; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is Nodify.ItemContainer container)
+                return container.DataContext is NodeViewModel;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 把「属性面板」置于其所在 Tab 组前台（被隐藏则先 <see cref="LayoutAnchorable.Show"/>），
+    /// 使用户点中算子后立即看到属性面板。幂等：重复调用无副作用。
+    /// </summary>
+    private void ActivatePropertiesPanel()
+    {
         var props = FindAnchorable(IdProps);
         if (props is null) return;
 
@@ -301,6 +328,23 @@ public partial class MainWindow : Window
 
     /// <summary>恢复默认停靠布局（复用布局回退逻辑）。</summary>
     private void OnResetLayout(object sender, RoutedEventArgs e) => ResetToDefaultLayout();
+
+    // ── 工具栏工具（手眼标定 / 点云模板制作 / 参数设置工具；功能待实现，当前为占位） ──
+
+    /// <summary>手眼标定工具（占位：功能开发中）。</summary>
+    private void OnHandEyeCalibration(object sender, RoutedEventArgs e) =>
+        MessageBox.Show(this, "手眼标定工具开发中。", "手眼标定",
+            MessageBoxButton.OK, MessageBoxImage.Information);
+
+    /// <summary>点云模板制作工具（占位：功能开发中）。</summary>
+    private void OnCreatePointCloudTemplate(object sender, RoutedEventArgs e) =>
+        MessageBox.Show(this, "点云模板制作工具开发中。", "点云模板制作",
+            MessageBoxButton.OK, MessageBoxImage.Information);
+
+    /// <summary>参数设置工具（占位：功能开发中）。</summary>
+    private void OnOpenParameterTool(object sender, RoutedEventArgs e) =>
+        MessageBox.Show(this, "参数设置工具开发中。", "参数设置工具",
+            MessageBoxButton.OK, MessageBoxImage.Information);
 
     // ── 帮助菜单 ─────────────────────────────
 

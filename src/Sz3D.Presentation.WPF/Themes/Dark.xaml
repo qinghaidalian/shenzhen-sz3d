@@ -24,6 +24,10 @@
     <SolidColorBrush x:Key="IconSaveAs" Color="#A68A6D"/>
     <SolidColorBrush x:Key="IconGroup"  Color="#C9C9C9"/>
     <SolidColorBrush x:Key="IconDelete" Color="#D06A6A"/>
+    <!-- 手眼标定 / 点云模板制作 / 参数设置工具 -->
+    <SolidColorBrush x:Key="IconHandEye"  Color="#5B9BD5"/>
+    <SolidColorBrush x:Key="IconTemplate" Color="#4DB6A6"/>
+    <SolidColorBrush x:Key="IconParamTool" Color="#D8C27A"/>
 
     <!-- ── 工具栏矢量图标几何（24x24 视框，遵循SZ工具条风格） ── -->
     <!-- 运行：实心播放三角 -->
@@ -44,6 +48,15 @@
     <Geometry x:Key="GeoDelete">M 6 6 H 18 M 9 6 V 4 H 15 V 6 M 7 6 L 8 20 H 16 L 17 6 M 10 9 V 17 M 14 9 V 17</Geometry>
     <!-- 新建分组：虚线框内加号 -->
     <Geometry x:Key="GeoGroup">M 4 4 H 10 M 14 4 H 20 V 10 M 20 14 V 20 H 14 M 10 20 H 4 V 14 M 12 8 V 16 M 8 12 H 16</Geometry>
+
+    <!-- 手眼标定：左侧相机（机身 + 取景凸起 + 镜头圆）＋ 右侧 2x2 棋盘标定板 -->
+    <Geometry x:Key="GeoHandEye">M 2 9 H 11 V 18 H 2 Z M 4 9 L 5 7 H 8 L 9 9 M 6.5 13.5 m -2 0 a 2 2 0 1 0 4 0 a 2 2 0 1 0 -4 0 M 14 7 H 22 V 15 H 14 Z M 18 7 V 15 M 14 11 H 22 M 14 7 H 18 V 11 H 14 Z M 18 11 H 22 V 15 H 18 Z</Geometry>
+
+    <!-- 点云模板制作：外层模板选框 ＋ 内部散布点云 -->
+    <Geometry x:Key="GeoTemplate">M 3 3 H 9 M 15 3 H 21 V 9 M 21 15 V 21 H 15 M 9 21 H 3 V 15 M 3 9 V 3 M 8 8 h 1.2 v 1.2 h -1.2 Z M 13 7 h 1.2 v 1.2 h -1.2 Z M 10.5 11.5 h 1.2 v 1.2 h -1.2 Z M 15 11 h 1.2 v 1.2 h -1.2 Z M 8 14 h 1.2 v 1.2 h -1.2 Z M 13 15 h 1.2 v 1.2 h -1.2 Z</Geometry>
+
+    <!-- 参数设置工具：齿轮（八齿外廓 + 中心圆孔） -->
+    <Geometry x:Key="GeoParamTool">M 10.4 2.5 H 13.6 L 14.2 5.1 L 16.4 6.0 L 18.7 4.7 L 21 7 L 19.6 9.3 L 20.5 11.5 L 23 12 V 15 L 20.5 15.5 L 19.6 17.7 L 21 20 L 18.7 22.3 L 16.4 20.9 L 14.2 21.8 L 13.6 24.3 H 10.4 L 9.8 21.8 L 7.6 20.9 L 5.3 22.3 L 3 20 L 4.4 17.7 L 3.5 15.5 L 1 15 V 12 L 3.5 11.5 L 4.4 9.3 L 3 7 L 5.3 4.7 L 7.6 6.0 L 9.8 5.1 Z M 12 9 a 4 4 0 1 0 0.01 0 Z</Geometry>
 
     <!-- ── 按钮 ── -->
     <Style TargetType="Button">

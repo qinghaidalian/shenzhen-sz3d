@@ -239,6 +239,39 @@
                             <TextBlock Text="新建分组" Margin="5 0 0 0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+
+                    <Rectangle Style="{StaticResource ToolbarSeparator}"/>
+
+                    <!-- 手眼标定 -->
+                    <Button Style="{StaticResource ToolbarButton}" Click="OnHandEyeCalibration"
+                            ToolTip="手眼标定">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Width="16" Height="16" Stretch="Uniform"
+                                  Data="{StaticResource GeoHandEye}" Stroke="{StaticResource IconHandEye}"
+                                  StrokeThickness="1.4" Fill="Transparent"/>
+                            <TextBlock Text="手眼标定" Margin="5 0 0 0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <!-- 点云模板制作 -->
+                    <Button Style="{StaticResource ToolbarButton}" Click="OnCreatePointCloudTemplate"
+                            ToolTip="点云模板制作">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Width="16" Height="16" Stretch="Uniform"
+                                  Data="{StaticResource GeoTemplate}" Stroke="{StaticResource IconTemplate}"
+                                  StrokeThickness="1.4" Fill="Transparent"/>
+                            <TextBlock Text="点云模板制作" Margin="5 0 0 0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <!-- 参数设置工具 -->
+                    <Button Style="{StaticResource ToolbarButton}" Click="OnOpenParameterTool"
+                            ToolTip="参数设置工具">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Width="16" Height="16" Stretch="Uniform"
+                                  Data="{StaticResource GeoParamTool}" Stroke="{StaticResource IconParamTool}"
+                                  StrokeThickness="1.4" Fill="Transparent"/>
+                            <TextBlock Text="参数设置工具" Margin="5 0 0 0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="状态：" Foreground="{StaticResource MutedForeground}" VerticalAlignment="Center"/>
@@ -356,7 +389,8 @@
                                                          Background="#222325"
                                                          GridCellSize="15"
                                                          AllowDrop="True"
-                                                         Drop="OnDropOperator">
+                                                         Drop="OnDropOperator"
+                                                         PreviewMouseLeftButtonDown="OnEditorPreviewMouseLeftButtonDown">
                                         <nodify:NodifyEditor.Resources>
                                             <DataTemplate DataType="{x:Type vm:NodeViewModel}">
                                                 <!-- 单击右键弹出菜单，点「删除节点」确认删除 -->
