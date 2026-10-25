@@ -1,0 +1,30 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {
+      "id": 1,
+      "severity": "MEDIUM",
+      "title": "LivePointCloudService 的 renderer『由谁构造、何时注入』在第五节与第七节相互冲突",
+      "location": "design.md 第五节（字段与构造）与第七节（装配链/构造示例）",
+      "problem": "第五节称服务『在构造时接收 Action<PointCloud>? onLiveCloud、由 MainWindow 注入』，又说该字段初始为 null、经 SetRenderer 后设；第七节构造示例把 onLiveCloud: 列为构造函数命名实参（值写 /*见下*/），却又解释 MainViewModel 无法在构造时提供 renderer、必须 null 并由 MainWindow 事后 SetRenderer。构造者（MainWindow vs MainViewModel）、注入时机（构造时 vs 构造后）、构造签名是否含 onLiveCloud 形参，三处互相矛盾，实现者无法确定服务构造签名。",
+      "fix": "二选一并消除矛盾：方案A（推荐）构造函数不含 renderer，参数为 (Action<bool> onStreamingChanged, Action<string,string> appendLog, 可选 marshal/loopFactory/nowMs)，renderer 一律经 SetRenderer 后设，第七节代码删去 onLiveCloud: 实参、第五节删去『构造时接收/由 MainWindow 注入』措辞；方案B 构造函数保留可选 Action<PointCloud>? onLiveCloud = null，MainViewModel 显式传 null 再由 SetRenderer 覆盖，并同步删掉第五节『由 MainWindow 构造时注入』一句。最终第七节代码片段须与所选构造签名一致。"
+    },
+    {
+      "id": 2,
+      "severity": "NIT",
+      "title": "节点应显式声明 [NodeParameter] 来自 Sz3D.Core.Infrastructure.Contracts（仓库存在两个同名特性）",
+      "location": "design.md 第八节 8.1（Camera3DConnectNode 示例的 [NodeParameter]）",
+      "problem": "仓库存在两个 NodeParameterAttribute：Sz3D.Core.Infrastructure.Contracts（INodePlugin.cs）与 Sz3D.Core.Operators（Basic/LoadNode.cs:34）。属性面板反射入口 NodeEditorViewModel.AddNodeInternal 用 using Sz3D.Core.Infrastructure.Contracts，只识别 Contracts 版。设计示例 using 恰好正确，但正文未点名该陷阱；若误引 Sz3D.Core.Operators，PointCount/AnimationAmplitude/RandomSeed 将被属性面板静默识别不到、参数不可编辑且不报错。",
+      "fix": "第八节 8.1 增加约束：Camera3DConnectNode.cs 的 [NodeParameter] 必须解析到 Sz3D.Core.Infrastructure.Contracts.NodeParameterAttribute（与 Camera2DConnectNode/Percipio3DCameraNode 一致），不得 using Sz3D.Core.Operators 以免同名歧义导致参数静默失效。"
+    },
+    {
+      "id": 3,
+      "severity": "NIT",
+      "title": "PointCloudGeometryBuilder 读逐点颜色时未给出 R/G/B 长度/可空防御约定（影响老链路任意点云）",
+      "location": "design.md 第四节 4.2（byte→Color4 映射）与第十节『外部输入校验』末段",
+      "problem": "PointCloud.Count 仅由 X.Length 决定，R/G/B 等长不是类型层不变量。设计把该不变量交给生成方（SimulatedPointCloudLoop 同 pointCount 分配）保证，对实时流成立；但 PointCloudGeometryBuilder 同样服务老链路（CloudOutput 来自任意算子如 LoadPointCloudNode/TcpCameraNode），其 R/G/B 可能为 null 或长度 < Count。设计仅规定 R/G/B 为 null 时走单色，未规定『非 null 但长度 < Count』时行为，热路径逐点 R[i] 会越界。",
+      "fix": "第四节 4.2 明确：仅当 cloud.R、cloud.G、cloud.B 均非 null 且长度均 >= cloud.Count 时才走逐点 Color4Collection，否则回退 PointGeometryModel3D.Color 单色；第十节校验表为老链路点云补一行『R/G/B 长度与 Count 不匹配 → 单色回退、记一次 warning、不逐点越界』。"
+    }
+  ],
+  "reviewDoc": "d:\\kiro\\Sz3D\\.agents\\tasks\\camera3d-connect\\design-review.md"
+}

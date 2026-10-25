@@ -100,6 +100,8 @@ public partial class MainWindow : Window
 
         // 注入实时点云 renderer（早于任何 Run）：实时流每帧经服务封送到 UI 线程调用 UpdateLiveCloud。
         _viewModel.AttachLiveCloudRenderer(UpdateLiveCloud);
+        // 注入清空回调：实时点云流停止时清空 3D 视图几何体，避免最后一帧定格。
+        _viewModel.Editor.AttachLiveCloudClearer(ClearLiveCloud);
 
         // 恢复：默认布局已 inflate、live 内容已建好之后（Loaded）
         Loaded += (_, _) => LoadLayout();
@@ -129,6 +131,10 @@ public partial class MainWindow : Window
     {
         _cloudBuilder.Update(_cloudGeometry, CloudModel, cloud, useFixedScale: true);
     }
+
+    /// <summary>实时链路停止：清空 3D 视图点云几何体，避免停止后最后一帧定格显示。</summary>
+    private void ClearLiveCloud() =>
+        _cloudBuilder.Update(_cloudGeometry, CloudModel, new PointCloud(), useFixedScale: false);
 
     // ── 算子列表 → 画布拖拽 ─────────────────────────────
 

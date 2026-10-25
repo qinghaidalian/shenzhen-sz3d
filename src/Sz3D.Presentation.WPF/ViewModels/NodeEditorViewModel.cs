@@ -142,9 +142,27 @@ public sealed class NodeEditorViewModel : ViewModelBase
     /// <param name="sink">实时点云接收器实现（UI 侧服务）。</param>
     public void AttachLivePointCloudSink(ILivePointCloudSink sink) => _livePointCloudSink = sink;
 
-    /// <summary>由实时点云服务在 UI 线程调用，切换实时点云流的「有无」状态（驱动占位隐藏/显示）。</summary>
+    private Action? _clearLiveCloud;
+
+    /// <summary>
+    /// 注入「清空实时点云」回调（View 层提供）：实时点云流停止时调用，清空 3D 视图几何体，
+    /// 避免停止后最后一帧点云仍定格显示。与 <c>AttachLiveCloudRenderer</c> 对称。
+    /// </summary>
+    /// <param name="clearer">UI 线程回调，清空 3D 视图的实时点云几何体。</param>
+    public void AttachLiveCloudClearer(Action clearer) => _clearLiveCloud = clearer;
+
+    /// <summary>
+    /// 由实时点云服务在 UI 线程调用，切换实时点云流的「有无」状态（驱动占位隐藏/显示）。
+    /// 流停止（<paramref name="streaming"/> 为 <c>false</c>）时额外清空 3D 视图几何体，
+    /// 使画面与「已停止」状态一致（不再定格显示最后一帧）。
+    /// </summary>
     /// <param name="streaming"><c>true</c>=流进行中、<c>false</c>=已停止。</param>
-    public void SetLiveCloudStreaming(bool streaming) => HasLiveCloud = streaming;
+    public void SetLiveCloudStreaming(bool streaming)
+    {
+        HasLiveCloud = streaming;
+        if (!streaming)
+            _clearLiveCloud?.Invoke();
+    }
 
     /// <summary>由实时采集服务在 UI 线程调用，推送一帧到 2D 视图。</summary>
     /// <param name="frame">已 <c>Freeze()</c> 的帧图像。</param>
