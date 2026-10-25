@@ -10,7 +10,9 @@
         xmlns:adctrl="clr-namespace:AvalonDock.Controls;assembly=AvalonDock"
         Title="3D Vision"
         Icon="Resources/AppIcon.ico"
-        Height="780" Width="1360"
+        WindowState="Maximized"
+        Width="1360" Height="780"
+        MinWidth="1024" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource PrimaryBackground}"
         Foreground="{StaticResource PrimaryForeground}">
