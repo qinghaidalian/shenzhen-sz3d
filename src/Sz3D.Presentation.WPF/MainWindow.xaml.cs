@@ -9,7 +9,9 @@ using AvalonDock.Core.Serialization;
 using AvalonDock.Core.Serialization.Dto;
 using AvalonDock.Layout;
 using AvalonDock.Serialization;
+using HelixToolkit.SharpDX;
 using Sz3D.Core.Infrastructure.Execution;
+using Sz3D.Core.Infrastructure.Models;
 using Sz3D.Presentation.WPF.Services;
 using Sz3D.Presentation.WPF.ViewModels;
 
@@ -19,6 +21,13 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel = new();
     private Point _dragStart;
+
+    // ── 3D 点云渲染（SharpDX，仅 View 层持有）────────────────────
+    // EffectsManager 由窗口长期持有，仅在 Closing Dispose（绝不随面板摘挂 Dispose）。
+    private readonly DefaultEffectsManager _effectsManager;
+    // 长期持有的点几何体：老链路与实时流都写同一实例（后写覆盖）。
+    private readonly PointGeometry3D _cloudGeometry = new();
+    private readonly PointCloudGeometryBuilder _cloudBuilder;
 
     // ── 布局持久化：ContentId 常量（供 XAML ContentId 与回调共用，绝不本地化） ──
     private const string IdView3D = "panel.view3d";
@@ -66,27 +75,59 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = _viewModel;
 
+        // SharpDX 渲染初始化：在 InitializeComponent 之后、Loaded/LoadLayout 摘挂之前创建
+        // EffectsManager 并赋给 Viewport3DX，几何体挂到点模型。EffectsManager 长期持有、仅 Closing Dispose。
+        _effectsManager = new DefaultEffectsManager();
+        CloudViewport.EffectsManager = _effectsManager;
+        _cloudBuilder = new PointCloudGeometryBuilder(
+            (level, msg) => _viewModel.AppendRenderLog(level, msg));
+        CloudModel.Geometry = _cloudGeometry;
+
+        // 布局摘挂回退预备：重挂触发 Loaded 时若 EffectsManager 丢失则幂等重赋已存活实例（不新建、不 Dispose）。
+        CloudViewport.Loaded += (_, _) =>
+        {
+            if (CloudViewport.EffectsManager is null)
+                CloudViewport.EffectsManager = _effectsManager;
+        };
+
         _viewModel.Editor.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(NodeEditorViewModel.CloudOutput))
-                UpdateCloudVisual();
+                UpdateCloudGeometry(_viewModel.Editor.CloudOutput);
             else if (e.PropertyName == nameof(NodeEditorViewModel.SelectedNode))
                 ActivatePropertiesPanelForSelection();
         };
 
+        // 注入实时点云 renderer（早于任何 Run）：实时流每帧经服务封送到 UI 线程调用 UpdateLiveCloud。
+        _viewModel.AttachLiveCloudRenderer(UpdateLiveCloud);
+
         // 恢复：默认布局已 inflate、live 内容已建好之后（Loaded）
         Loaded += (_, _) => LoadLayout();
         // 保存：此刻 DockingManager 仍存活、布局树完整可序列化（Closing）；
-        // 随后释放实时采集资源，确保进程退出前摄像头被释放。
-        Closing += (_, _) => { SaveLayout(); _viewModel.ReleaseLiveResources(); };
+        // 随后释放实时采集/点云资源，最后 Dispose EffectsManager（顺序：保存布局 → 停流 → Dispose）。
+        Closing += (_, _) =>
+        {
+            SaveLayout();
+            _viewModel.ReleaseLiveResources();
+            _effectsManager?.Dispose();
+        };
     }
 
-    private void UpdateCloudVisual()
+    /// <summary>老链路：把一次性算子结果 <see cref="PointCloud"/> 覆写到点几何体（单帧各自归一化）。</summary>
+    private void UpdateCloudGeometry(PointCloud? cloud)
     {
-        var cloud = _viewModel.Editor.CloudOutput;
-        CloudVisual.Content = cloud is not null && cloud.Count > 0
-            ? PointCloudRenderer.BuildModel(cloud)
-            : null;
+        if (cloud is null || cloud.Count == 0)
+        {
+            _cloudBuilder.Update(_cloudGeometry, CloudModel, new PointCloud(), useFixedScale: false);
+            return;
+        }
+        _cloudBuilder.Update(_cloudGeometry, CloudModel, cloud, useFixedScale: false);
+    }
+
+    /// <summary>实时链路：UI 线程把实时帧覆写到同一点几何体（固定缩放系数，视觉稳定）。</summary>
+    private void UpdateLiveCloud(PointCloud cloud)
+    {
+        _cloudBuilder.Update(_cloudGeometry, CloudModel, cloud, useFixedScale: true);
     }
 
     // ── 算子列表 → 画布拖拽 ─────────────────────────────

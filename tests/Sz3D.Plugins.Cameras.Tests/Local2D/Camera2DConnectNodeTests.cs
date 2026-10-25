@@ -26,6 +26,7 @@ public sealed class Camera2DConnectNodeTests
 
         public IProgress<NodeProgress> Progress { get; } = new Progress<NodeProgress>(_ => { });
         public ILiveFrameSink? LiveFrameSink => sink;
+        public ILivePointCloudSink? LivePointCloudSink => null;
 
         public T GetInput<T>(string portName) => throw new NotSupportedException();
         public void SetOutput<T>(string portName, T value) => throw new NotSupportedException();

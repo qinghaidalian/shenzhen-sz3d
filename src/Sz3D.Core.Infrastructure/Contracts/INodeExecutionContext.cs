@@ -12,6 +12,9 @@ public interface INodeExecutionContext
 
     /// <summary>实时帧接收器；仅实时采集节点使用，其余节点可忽略。可能为 <c>null</c>（如单元测试上下文）。</summary>
     ILiveFrameSink? LiveFrameSink { get; }
+
+    /// <summary>实时点云接收器；仅实时点云节点使用，其余节点可忽略。可能为 <c>null</c>（如单元测试上下文）。</summary>
+    ILivePointCloudSink? LivePointCloudSink { get; }
 }
 
 /// <summary>节点执行进度报告。</summary>

@@ -77,6 +77,8 @@ public sealed class MainViewModel : ViewModelBase
 
     private readonly LiveCaptureService _liveCapture;
 
+    private readonly LivePointCloudService _livePointCloud;
+
     /// <summary>当前已保存项目的完整路径；尚未保存过（新建）时为 <c>null</c>。</summary>
     private string? _currentFilePath;
 
@@ -98,16 +100,21 @@ public sealed class MainViewModel : ViewModelBase
 
         _liveCapture = new LiveCaptureService(
             Editor,
-            capturing => StatusText = capturing ? "实时采集中" : "已停止",
+            _ => UpdateLiveStatus(),
             (level, msg) => Logs.Add(new LogEntry(Now(), "2d_camera", level, msg)));
         Editor.AttachLiveFrameSink(_liveCapture);
+
+        _livePointCloud = new LivePointCloudService(
+            streaming => { Editor.SetLiveCloudStreaming(streaming); UpdateLiveStatus(); },
+            (level, msg) => Logs.Add(new LogEntry(Now(), "3d_camera", level, msg)));
+        Editor.AttachLivePointCloudSink(_livePointCloud);
 
         NewCommand     = new RelayCommand<object>(_ => NewProject());
         LoadCommand    = new RelayCommand<object>(_ => LoadProject());
         SaveCommand    = new RelayCommand<object>(_ => SaveProject());
         SaveAsCommand  = new RelayCommand<object>(_ => SaveProjectAs());
         RunCommand     = new RelayCommand<object>(async _ => await RunGraphAsync());
-        StopCommand    = new RelayCommand<object>(_ => { _liveCapture.StopAll(); StatusText = "已停止"; });
+        StopCommand    = new RelayCommand<object>(_ => { _liveCapture.StopAll(); _livePointCloud.StopAll(); StatusText = "已停止"; });
         RunOnceCommand = new RelayCommand<object>(async _ => await RunGraphAsync());
         ExitCommand    = new RelayCommand<object>(_ => System.Windows.Application.Current?.Shutdown());
 
@@ -152,6 +159,7 @@ public sealed class MainViewModel : ViewModelBase
     private void NewProject()
     {
         _liveCapture.StopAll();
+        _livePointCloud.StopAll();
         Editor.Clear();
         _currentFilePath = null;
         StatusText = "新建项目";
@@ -205,6 +213,7 @@ public sealed class MainViewModel : ViewModelBase
     private void LoadProject()
     {
         _liveCapture.StopAll();
+        _livePointCloud.StopAll();
         var path = _dialogs.OpenProjectFile();
         if (string.IsNullOrEmpty(path)) return;   // 用户取消
 
@@ -234,12 +243,34 @@ public sealed class MainViewModel : ViewModelBase
         {
             Logs.Add(new LogEntry(Now(), "rvs_kernel", "error", ex.Message));
         }
-        // 单一数据源：若图里的采集节点已启动实时采集，则显示「实时采集中」，否则「已停止」。
-        StatusText = _liveCapture.IsCapturing ? "实时采集中" : "已停止";
+        // 单一数据源：2D 采集或 3D 点云流任一进行中则显示「实时采集中」，否则「已停止」。
+        UpdateLiveStatus();
     }
 
-    /// <summary>释放实时采集资源（供窗口关闭时调用），停止采集并释放摄像头。</summary>
-    public void ReleaseLiveResources() => _liveCapture.StopAll();
+    /// <summary>注入实时点云 renderer（转交给服务 <see cref="LivePointCloudService.SetRenderer"/>），供 View 层注入。</summary>
+    /// <param name="renderer">UI 线程回调，接收一帧点云并更新 3D 视图。</param>
+    public void AttachLiveCloudRenderer(Action<Core.Infrastructure.Models.PointCloud> renderer) =>
+        _livePointCloud.SetRenderer(renderer);
+
+    /// <summary>供 View 层渲染器（<c>PointCloudGeometryBuilder</c>）写日志，统一进日志视图。</summary>
+    /// <param name="level">日志级别。</param>
+    /// <param name="message">日志内容。</param>
+    public void AppendRenderLog(string level, string message) =>
+        Logs.Add(new LogEntry(Now(), "3d_camera", level, message));
+
+    /// <summary>
+    /// 汇总 2D 采集与 3D 点云流状态刷新状态栏（单一数据源汇总判定）。
+    /// 仅在 UI 线程调用：两服务回送经各自 _marshal 封送后到达、RunGraphAsync 末尾在 UI 上下文。
+    /// </summary>
+    private void UpdateLiveStatus() =>
+        StatusText = (_liveCapture.IsCapturing || _livePointCloud.IsStreaming) ? "实时采集中" : "已停止";
+
+    /// <summary>释放实时资源（供窗口关闭时调用），停止 2D 采集与 3D 点云流。</summary>
+    public void ReleaseLiveResources()
+    {
+        _liveCapture.StopAll();
+        _livePointCloud.StopAll();
+    }
 
     private static string Now() => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.ffffff");
 }

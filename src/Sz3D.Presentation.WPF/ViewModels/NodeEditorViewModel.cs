@@ -126,11 +126,25 @@ public sealed class NodeEditorViewModel : ViewModelBase
     public bool HasImageOutput => ImageOutput is not null;
     public bool HasCloudOutput => CloudOutput is not null;
 
+    private bool _hasLiveCloud;
+
+    /// <summary>是否有实时点云流正在显示（驱动 3D 视图「无点云输出」占位的隐藏；由实时点云服务回送驱动）。</summary>
+    public bool HasLiveCloud { get => _hasLiveCloud; private set => Set(ref _hasLiveCloud, value); }
+
     private ILiveFrameSink? _liveFrameSink;
+    private ILivePointCloudSink? _livePointCloudSink;
 
     /// <summary>注入实时帧接收器，供执行时透传给采集节点的 <see cref="INodeExecutionContext"/>。</summary>
     /// <param name="sink">实时帧接收器实现（UI 侧服务）。</param>
     public void AttachLiveFrameSink(ILiveFrameSink sink) => _liveFrameSink = sink;
+
+    /// <summary>注入实时点云接收器，供执行时透传给实时点云节点的 <see cref="INodeExecutionContext"/>。</summary>
+    /// <param name="sink">实时点云接收器实现（UI 侧服务）。</param>
+    public void AttachLivePointCloudSink(ILivePointCloudSink sink) => _livePointCloudSink = sink;
+
+    /// <summary>由实时点云服务在 UI 线程调用，切换实时点云流的「有无」状态（驱动占位隐藏/显示）。</summary>
+    /// <param name="streaming"><c>true</c>=流进行中、<c>false</c>=已停止。</param>
+    public void SetLiveCloudStreaming(bool streaming) => HasLiveCloud = streaming;
 
     /// <summary>由实时采集服务在 UI 线程调用，推送一帧到 2D 视图。</summary>
     /// <param name="frame">已 <c>Freeze()</c> 的帧图像。</param>
@@ -539,7 +553,7 @@ public sealed class NodeEditorViewModel : ViewModelBase
             foreach (var conn in _graph.Connections.Where(c => c.TargetNodeId == node.Id))
                 store[conn.InputPort] = store.GetValueOrDefault(conn.OutputPort);
 
-            var ctx = new UiContext(node, store, log, _liveFrameSink);
+            var ctx = new UiContext(node, store, log, _liveFrameSink, _livePointCloudSink);
             try
             {
                 await node.Instance.ExecuteAsync(ctx, CancellationToken.None);
@@ -608,12 +622,15 @@ public sealed class NodeEditorViewModel : ViewModelBase
         NodeModel node,
         Dictionary<PortId, object?> store,
         Action<string, string> log,
-        ILiveFrameSink? liveFrameSink)
+        ILiveFrameSink? liveFrameSink,
+        ILivePointCloudSink? livePointCloudSink)
         : INodeExecutionContext
     {
         public IProgress<NodeProgress> Progress { get; } = new Progress<NodeProgress>(_ => { });
 
         public ILiveFrameSink? LiveFrameSink => liveFrameSink;
+
+        public ILivePointCloudSink? LivePointCloudSink => livePointCloudSink;
 
         public T GetInput<T>(string portName) =>
             (T)(store.GetValueOrDefault(new PortId(node.Id, portName))

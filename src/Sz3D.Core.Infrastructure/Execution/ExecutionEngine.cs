@@ -151,5 +151,7 @@ internal sealed class NodeExecutionContext(NodeModel node, PortDataStore store)
     public void LogError  (string msg) => Console.WriteLine($"[ERROR] [{node.DisplayName}] {msg}");
 
     public ILiveFrameSink? LiveFrameSink => null;   // 该执行引擎不支持实时采集帧推送
+
+    public ILivePointCloudSink? LivePointCloudSink => null;   // 该执行引擎不支持实时点云推送
 }
 
