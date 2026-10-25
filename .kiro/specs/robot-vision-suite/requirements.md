@@ -2,7 +2,7 @@
 
 ## Introduction
 
-本项目旨在参照图漾科技 RobotVisionSuite（RVS）系统，基于 WPF / .NET 10 / C# 技术栈，开发一个功能一致的全新 3D 机器视觉开发平台。平台采用可视化节点编程范式，用户可通过拖拽连接节点的方式，快速搭建 3D 视觉项目流程，涵盖相机采集、图像处理、机器人接口、视觉标定、通讯以及深度学习推理等完整工业视觉开发场景。节点以 DLL 插件形式动态加载，核心引擎与节点实现分离，支持未来第三方节点包扩展。3D 点云等大数据量结果通过基于 HelixToolkit.SharpDX 的 DirectX 视口进行高性能渲染。
+本项目旨在参照 SZ科技 RobotVisionSuite（RVS）系统，基于 WPF / .NET 10 / C# 技术栈，开发一个功能一致的全新 3D 机器视觉开发平台。平台采用可视化节点编程范式，用户可通过拖拽连接节点的方式，快速搭建 3D 视觉项目流程，涵盖相机采集、图像处理、机器人接口、视觉标定、通讯以及深度学习推理等完整工业视觉开发场景。节点以 DLL 插件形式动态加载，核心引擎与节点实现分离，支持未来第三方节点包扩展。3D 点云等大数据量结果通过基于 HelixToolkit.SharpDX 的 DirectX 视口进行高性能渲染。
 
 ## Glossary
 
@@ -21,7 +21,7 @@
 - **Pose**：位姿，包含位置（X/Y/Z）与姿态（Roll/Pitch/Yaw 或四元数）的空间变换数据
 - **Project**：项目，包含 Graph 定义、参数配置及相关资源的持久化工作单元
 - **ExecutionEngine**：执行引擎，负责解析 Graph 拓扑、调度节点按依赖顺序执行的核心子系统
-- **CameraSDKNode**：相机 SDK 节点，封装图漾 3D 相机 SDK 调用的节点类型
+- **CameraSDKNode**：相机 SDK 节点，封装 SZ 3D 相机 SDK 调用的节点类型
 - **ImageProcessingNode**：图像处理节点，封装 2D/3D 图像处理算法的节点类型
 - **RobotInterfaceNode**：机器人接口节点，封装工业机器人通讯与控制接口的节点类型
 - **CalibrationNode**：标定节点，封装视觉标定与手眼标定算法的节点类型
@@ -29,7 +29,7 @@
 - **DeepLearningNode**：深度学习推理节点，通过 gRPC 调用独立后端服务（AiService）执行 ONNX 模型推理的节点类型
 - **AiService**：AI 推理后端服务（`Sz3D.Backend.AiService`），独立进程，通过 gRPC 暴露模型加载、推理、卸载与健康检查接口，模型以 ONNX Runtime 运行在服务端
 - **VisualizerPanel**：可视化面板，展示节点运算结果（图像、点云、位姿、字符串等）的 UI 区域
-- **CameraSDKWrapper**：相机 SDK 封装层，通过 P/Invoke 或 C++/CLI 桥接图漾 camport3 C API，向上层提供 .NET 接口
+- **CameraSDKWrapper**：相机 SDK 封装层，通过 P/Invoke 或 C++/CLI 桥接 SZ camport3 C API，向上层提供 .NET 接口
 - **SimulatedCameraNode**：模拟相机节点，在无真实硬件时以预录点云帧文件替代真实采集，用于开发与测试
 - **PythonScriptNode**：Python 脚本算子节点，允许用户通过 JSON 配置文件定义端口、用 Python 脚本实现处理逻辑，由平台嵌入 Python 运行时执行
 - **TriggerNode**：触发器节点，产生执行触发信号以启动节点图的执行流程
@@ -80,14 +80,14 @@
 
 #### Acceptance Criteria
 
-1. THE Platform SHALL 内置 CameraSDKNode 类型；THE CameraSDKNode SHALL 通过 CameraSDKWrapper（P/Invoke 封装图漾 camport3 C API）完成设备枚举、连接、参数配置（曝光、增益等）及彩色/深度图像帧采集，并将采集结果输出至 Output Port；WHEN 该节点执行时 SDK 调用超时超过 10 秒，THE CameraSDKNode SHALL 抛出超时异常并在日志面板记录错误详情。
+1. THE Platform SHALL 内置 CameraSDKNode 类型；THE CameraSDKNode SHALL 通过 CameraSDKWrapper（P/Invoke 封装 SZ camport3 C API）完成设备枚举、连接、参数配置（曝光、增益等）及彩色/深度图像帧采集，并将采集结果输出至 Output Port；WHEN 该节点执行时 SDK 调用超时超过 10 秒，THE CameraSDKNode SHALL 抛出超时异常并在日志面板记录错误详情。
 2. THE Platform SHALL 内置 ImageProcessingNode 类型集合，涵盖但不限于：2D 滤波（高斯、中值）、边缘检测（Canny）、形态学操作（膨胀、腐蚀）、点云滤波（直通滤波、统计离群值滤除）、点云配准（ICP）、法向量估计。
 3. THE Platform SHALL 内置 PythonScriptNode 类型，支持用户通过 JSON 配置文件定义算子的输入/输出端口与参数，并编写对应的 Python 脚本文件实现处理逻辑；WHEN PythonScriptNode 执行时，THE PythonScriptNode SHALL 通过嵌入式 Python 运行时（Python.NET 或子进程调用）载入对应 Python 脚本，按 JSON 配置传入输入数据并获取输出数据，输出至 Output Port；THE Platform SHALL 提供"Python 配置生成器"面板，供用户以图形化方式添加端口与参数定义并生成 JSON 与 Python 模板文件；IF Python 运行时不可用或脚本执行异常，THEN THE PythonScriptNode SHALL 在日志面板记录详细错误信息并将节点标记为错误状态。
 4. THE Platform SHALL 内置 RobotInterfaceNode 类型，WHEN 该节点执行时，THE RobotInterfaceNode SHALL 通过所配置的机器人通讯协议（如 ABB EGMD、KUKA RSI、通用 Modbus/TCP）向目标机器人发送运动指令或读取关节状态。
 5. THE Platform SHALL 内置 CalibrationNode 类型，涵盖：相机内参标定（棋盘格法）、相机-机器人手眼标定（Eye-in-Hand 与 Eye-to-Hand 两种模式），WHEN CalibrationNode 执行完成，THE CalibrationNode SHALL 将标定结果（内参矩阵、畸变系数、手眼变换矩阵）输出至 Output Port 并支持持久化保存至文件。
 6. THE Platform SHALL 内置 CommunicationNode 类型，支持以下协议：TCP/IP（客户端与服务端）、Modbus TCP、OPC-UA 客户端，WHEN CommunicationNode 执行时，THE CommunicationNode SHALL 按配置建立连接、发送/接收数据，并将接收数据输出至 Output Port。
 7. THE Platform SHALL 内置 DeepLearningNode 类型，支持加载 ONNX 格式模型文件（文件大小上限 2 GB）；THE DeepLearningNode SHALL 通过 gRPC 调用独立后端推理服务 Sz3D.Backend.AiService（独立进程，Kestrel 监听 localhost），模型加载与 ONNX 推理均在服务端进程内完成，与 WPF 主进程隔离，支持未来扩展 GPU 推理或对接 Python 训练服务；WHEN DeepLearningNode 执行推理时，THE DeepLearningNode SHALL 将输入图像经预处理（缩放至模型输入尺寸、像素值归一化至 [0,1]）后通过 gRPC 发送至 AiService，获取推理结果并输出至 Output Port；本节点仅支持模型推理，不包含模型训练功能；IF 用户需要训练模型，THE Platform SHALL 在节点属性面板中注明"请使用外部训练工具（如 PyTorch/PaddlePaddle）导出 ONNX 模型后导入"。
-8. IF 图漾相机 SDK 不可用（设备未连接或 DLL 缺失），THEN THE Platform SHALL 内置 SimulatedCameraNode，支持用户指定本地预录点云帧文件（.pcd 或 .bin 格式）作为数据源；WHEN SimulatedCameraNode 执行时，THE SimulatedCameraNode SHALL 循环读取指定目录下的预录帧并将其输出至 Output Port，使整个 Graph 流程在无真实硬件时仍可完整联调。
+8. IF SZ相机 SDK 不可用（设备未连接或 DLL 缺失），THEN THE Platform SHALL 内置 SimulatedCameraNode，支持用户指定本地预录点云帧文件（.pcd 或 .bin 格式）作为数据源；WHEN SimulatedCameraNode 执行时，THE SimulatedCameraNode SHALL 循环读取指定目录下的预录帧并将其输出至 Output Port，使整个 Graph 流程在无真实硬件时仍可完整联调。
 9. THE RobotInterfaceNode 对 ABB EGM 和 KUKA RSI 协议的支持 SHALL 以 Modbus TCP 作为基础验证协议优先实现；ABB EGM 与 KUKA RSI 的完整实现 SHALL 依赖对应品牌机器人控制器的授权选件，THE Platform SHALL 在节点属性面板中注明各协议的硬件依赖要求，并在无授权环境下以友好提示替代崩溃。
 
 ---

@@ -62,7 +62,7 @@
       Files: `d:\kiro\Sz3D\src\Sz3D.Presentation.WPF\MainWindow.xaml`、`d:\kiro\Sz3D\src\Sz3D.Presentation.WPF\MainWindow.xaml.cs`
       Verify: `dotnet build d:\kiro\Sz3D\src\Sz3D.Presentation.WPF\Sz3D.Presentation.WPF.csproj -c Debug` 通过，无新增警告。
 
-- [ ] 7. 【死资源清理】确认第 1 步后 `ToolboxTabControlStyle`/`ToolboxTabItemStyle`/`ToolboxTabStripPanel` 三个资源已无任何引用（已全工程搜索：仅 `MainWindow.xaml` 内定义+原 `TabControl` 使用；`Dark.xaml` 与其余文件无引用）。从 `MainWindow.xaml` 的 `Window.Resources` 中删除这三个资源定义及其上方「══ 工具箱 Tab：图漾风格 ══」注释块。**不要**删除仍被引用的其它资源（`OperatorDescriptor` 的 `DataTemplate`、节点样式等）。删除前再次用 grep 确认 `ToolboxTab` 无残留引用（应只剩 0 处）。
+- [ ] 7. 【死资源清理】确认第 1 步后 `ToolboxTabControlStyle`/`ToolboxTabItemStyle`/`ToolboxTabStripPanel` 三个资源已无任何引用（已全工程搜索：仅 `MainWindow.xaml` 内定义+原 `TabControl` 使用；`Dark.xaml` 与其余文件无引用）。从 `MainWindow.xaml` 的 `Window.Resources` 中删除这三个资源定义及其上方「══ 工具箱 Tab：SZ风格 ══」注释块。**不要**删除仍被引用的其它资源（`OperatorDescriptor` 的 `DataTemplate`、节点样式等）。删除前再次用 grep 确认 `ToolboxTab` 无残留引用（应只剩 0 处）。
       Files: `d:\kiro\Sz3D\src\Sz3D.Presentation.WPF\MainWindow.xaml`
       Verify: `dotnet build d:\kiro\Sz3D\src\Sz3D.Presentation.WPF\Sz3D.Presentation.WPF.csproj -c Debug` 通过；`grep ToolboxTab` 结果为空；构建后目视确认四面板 Tab 组外观正常（AvalonDock VS2013Dark 原生 Tab 样式，不再依赖旧 ToolboxTab 样式）。
 

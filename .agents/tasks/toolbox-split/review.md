@@ -1,6 +1,6 @@
 # Splitting the right-side 工具箱 into four dockable panels
 
-The single 工具箱 `LayoutAnchorable` (one `TabControl` with four `TabItem`s) is replaced by four independent `LayoutAnchorable`s (`panel.props`/`panel.optree`/`panel.oplist`/`panel.debug`) sharing one `LayoutAnchorablePane`, so AvalonDock renders them as a native tab group while letting each be hidden via its X and re-shown individually from the 视图 menu — the 图漾-style behavior the user asked for. The layout-persistence bookkeeping in `MainWindow.xaml.cs` grows from five live panels to eight, and the 视图 menu gains checkable items wired to the existing `TogglePanel`/`FindAnchorable`/`IsPanelVisible` helpers. A supporting checkmark visual was added to the `MenuItem` template in `Dark.xaml`.
+The single 工具箱 `LayoutAnchorable` (one `TabControl` with four `TabItem`s) is replaced by four independent `LayoutAnchorable`s (`panel.props`/`panel.optree`/`panel.oplist`/`panel.debug`) sharing one `LayoutAnchorablePane`, so AvalonDock renders them as a native tab group while letting each be hidden via its X and re-shown individually from the 视图 menu — the SZ-style behavior the user asked for. The layout-persistence bookkeeping in `MainWindow.xaml.cs` grows from five live panels to eight, and the 视图 menu gains checkable items wired to the existing `TogglePanel`/`FindAnchorable`/`IsPanelVisible` helpers. A supporting checkmark visual was added to the `MenuItem` template in `Dark.xaml`.
 
 Watch for: nothing blocking. The persistence invariant is fully closed across all five bookkeeping sites (confirmed). The `Dark.xaml` change is not an unrelated bundle — it is the rendering mechanism for the new checkable menu items (confirmed).
 
@@ -56,7 +56,7 @@ The six checkable items (`MenuPanelView3D`/`View2D`/`Props`/`OpTree`/`OpList`/`D
 
 ### Dark.xaml checkmark is part of this change, not a bundle
 
-The task description listed only `MainWindow.xaml`/`.cs`, so the `Dark.xaml` edit warrants a look. It adds a `Path x:Name="CheckMark"` at `Grid.Column="0"` of the `MenuItem` control template, shown by an `IsChecked=True` trigger (and turned white under the `IsChecked + IsHighlighted` MultiTrigger). Without it, the new checkable menu items would toggle state invisibly — the user would get no visual feedback that a panel is shown or hidden. It shares column 0 with the `Icon` ContentPresenter, but checkable menu items set no Icon, so there is no overlap. This is the rendering half of the 图漾-style menu and belongs with the change.
+The task description listed only `MainWindow.xaml`/`.cs`, so the `Dark.xaml` edit warrants a look. It adds a `Path x:Name="CheckMark"` at `Grid.Column="0"` of the `MenuItem` control template, shown by an `IsChecked=True` trigger (and turned white under the `IsChecked + IsHighlighted` MultiTrigger). Without it, the new checkable menu items would toggle state invisibly — the user would get no visual feedback that a panel is shown or hidden. It shares column 0 with the `Icon` ContentPresenter, but checkable menu items set no Icon, so there is no overlap. This is the rendering half of the SZ-style menu and belongs with the change.
 
 ### Verification evidence
 

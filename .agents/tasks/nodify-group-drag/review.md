@@ -1,6 +1,6 @@
 # 分组拖拽带动成员节点一起平移（Nodify 7.3.0）
 
-本次改动让在 Nodify 画布上拖拽分组块（`GroupingNode`）时，拖拽开始瞬间几何落在分组矩形内的成员节点随之按同一 delta 一起平移，并把新坐标回写持久化，像图漾 RVS 那样整块移动。采用「方案 B」：把分组内置移动模式显式设为 `Self`（关闭内置选择式带动），成员随动完全由视图模型驱动——拖拽开始时用 `GroupMembership.MembersOf` 快照成员集与各自起始坐标，拖拽过程中监听分组 `Location` 变化，用纯函数 `GroupTranslation.Translate` 以「起始坐标 + 累计 delta」计算成员新位置。核心平移逻辑下沉到无 WPF 依赖的 `Sz3D.Core.Infrastructure`，可被 xUnit 覆盖。
+本次改动让在 Nodify 画布上拖拽分组块（`GroupingNode`）时，拖拽开始瞬间几何落在分组矩形内的成员节点随之按同一 delta 一起平移，并把新坐标回写持久化，像 SZ RVS 那样整块移动。采用「方案 B」：把分组内置移动模式显式设为 `Self`（关闭内置选择式带动），成员随动完全由视图模型驱动——拖拽开始时用 `GroupMembership.MembersOf` 快照成员集与各自起始坐标，拖拽过程中监听分组 `Location` 变化，用纯函数 `GroupTranslation.Translate` 以「起始坐标 + 累计 delta」计算成员新位置。核心平移逻辑下沉到无 WPF 依赖的 `Sz3D.Core.Infrastructure`，可被 xUnit 覆盖。
 
 Watch for:
 - （possible）`OnItemsDragStarted` 用 `Groups.Where(g => g.IsSelected)` 识别被拖分组，依赖「拖 header 前该分组 `IsSelected` 已为 true」。Nodify 文档明确 `ItemsDragStartedCommand` 针对 `SelectedContainers` 触发、`IsSelected` 与 VM 双向绑定，逻辑自洽；但本环境无法无头运行 WPF 验证实际交互时序，需按验证说明在 VS/Rider 手动确认。

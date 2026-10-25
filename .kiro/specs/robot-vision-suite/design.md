@@ -2,7 +2,7 @@
 
 ## Overview
 
-本平台是一套基于 **WPF / .NET 10 / C#** 的工业级 3D 机器视觉开发环境，采用可视化节点编程范式，参照图漾科技 RobotVisionSuite 架构设计。平台核心由五个子系统构成：节点编辑器（基于 Nodify）、插件化节点库（DLL 动态加载）、执行引擎（拓扑调度）、结果可视化（DirectX 视口，HelixToolkit.SharpDX）、项目管理（JSON 9前
+本平台是一套基于 **WPF / .NET 10 / C#** 的工业级 3D 机器视觉开发环境，采用可视化节点编程范式，参照 SZ科技 RobotVisionSuite 架构设计。平台核心由五个子系统构成：节点编辑器（基于 Nodify）、插件化节点库（DLL 动态加载）、执行引擎（拓扑调度）、结果可视化（DirectX 视口，HelixToolkit.SharpDX）、项目管理（JSON 9前
 
 ---
 

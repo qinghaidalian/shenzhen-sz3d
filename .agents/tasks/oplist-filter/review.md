@@ -2,7 +2,7 @@
 
 本次改动在上一轮「双过滤」基础上做三项 UI 调整：查找框左侧加「查找：」标签、查找框加「过滤」空值水印、删除顶部「更新」按钮，并为 `ComboBox`/`ComboBoxItem` 新增完整深色 `ControlTemplate`（替换 WPF 默认浅色模板）。改动只落在 `MainWindow.xaml` 的 `panel.oplist` 过滤区与 `Themes/Dark.xaml` 两处，未触碰 ViewModel、`NodeLibrary`、拖拽模板与其它面板。水印用局部样式实现，没有改动全局 `TextBox` 隐式样式；下拉框样式照搬 `MenuItem`/`TabItem` 的 `AccentColor` + 白字高亮风格，与主题一致。
 
-Watch for: 水印语义为「只要框内有文本就隐藏」而非严格「聚焦即隐藏」——plan 明示这是贴合图漾示例的刻意取舍，非阻塞（confirmed）；深色下拉模板为纯 XAML 改动、无自动化 UI 断言，依赖构建通过 + 目视核对（confirmed）。
+Watch for: 水印语义为「只要框内有文本就隐藏」而非严格「聚焦即隐藏」——plan 明示这是贴合 SZ示例的刻意取舍，非阻塞（confirmed）；深色下拉模板为纯 XAML 改动、无自动化 UI 断言，依赖构建通过 + 目视核对（confirmed）。
 
 **Verdict**: APPROVED
 
@@ -28,7 +28,7 @@ Watch for: 水印语义为「只要框内有文本就隐藏」而非严格「聚
 
 「查找：」`TextBlock` 以 `DockPanel.Dock="Left"`、`VerticalAlignment="Center"`、`Foreground="{StaticResource PrimaryForeground}"` 停于最左，满足「过滤框前加『查找：』」且浅字可读（confirmed）。
 
-水印的实现满足全部关键点：`TextBlock Text="过滤"` 用 `MutedForeground` #9A9A9A（即图漾示例里那种灰字可见、非白底白字），`IsHitTestVisible="False"` 让点击穿透到下层 `TextBox`。可见性由局部 `Style` 控制：
+水印的实现满足全部关键点：`TextBlock Text="过滤"` 用 `MutedForeground` #9A9A9A（即 SZ示例里那种灰字可见、非白底白字），`IsHitTestVisible="False"` 让点击穿透到下层 `TextBox`。可见性由局部 `Style` 控制：
 
 ```xml
 <Setter Property="Visibility" Value="Collapsed"/>
@@ -39,7 +39,7 @@ Watch for: 水印语义为「只要框内有文本就隐藏」而非严格「聚
 
 默认 `Collapsed`、空值时 `Visible`——绑定方向正确，空框显示水印、输入后隐藏（confirmed）。这个 `Style` 内联在水印 `TextBlock` 上、`TargetType="TextBlock"` 且无 Key，作用域仅此元素，不影响全局；查找 `TextBox` 本身只设了 `Foreground`，未覆写 `Background` 或 `CaretBrush`，所以 Dark.xaml 第 110–116 行的全局 `TextBox` 样式（含 `CaretBrush="{StaticResource PrimaryForeground}"`）在本次 diff 中完全未动，深色外观与光标颜色得以保留（confirmed，已逐行比对全局 TextBox 样式块未进入 diff）。
 
-水印语义上是「有文本即隐藏」，空框即便聚焦仍显示提示——plan 将其列为贴合图漾示例的刻意取舍，非缺陷。
+水印语义上是「有文本即隐藏」，空框即便聚焦仍显示提示——plan 将其列为贴合 SZ示例的刻意取舍，非缺陷。
 
 ## 改动 2（关键）：ComboBox / ComboBoxItem 深色模板
 
