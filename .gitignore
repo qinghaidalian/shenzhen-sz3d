@@ -21,3 +21,7 @@ config/
 # IDE
 .idea/
 *.DotSettings.user
+
+# 打包产物（发布目录与安装程序输出，源文件 installer/RVS.iss 和 installer/LICENSE.txt 保留进版本控制）
+publish/
+installer/Output/
