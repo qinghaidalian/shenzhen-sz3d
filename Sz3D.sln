@@ -29,6 +29,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Sz3D.Plugins.Cameras.Tests"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Sz3D.Presentation.WPF.Tests", "tests\Sz3D.Presentation.WPF.Tests\Sz3D.Presentation.WPF.Tests.csproj", "{5FB4BDB4-5D7A-4733-9BA4-607B913E59E8}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Sz3D.Plugins.Algorithms.Tests", "tests\Sz3D.Plugins.Algorithms.Tests\Sz3D.Plugins.Algorithms.Tests.csproj", "{0184B352-F431-462F-9BDF-03CB6795939E}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -171,6 +173,18 @@ Global
 		{5FB4BDB4-5D7A-4733-9BA4-607B913E59E8}.Release|x64.Build.0 = Release|Any CPU
 		{5FB4BDB4-5D7A-4733-9BA4-607B913E59E8}.Release|x86.ActiveCfg = Release|Any CPU
 		{5FB4BDB4-5D7A-4733-9BA4-607B913E59E8}.Release|x86.Build.0 = Release|Any CPU
+		{0184B352-F431-462F-9BDF-03CB6795939E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0184B352-F431-462F-9BDF-03CB6795939E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0184B352-F431-462F-9BDF-03CB6795939E}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{0184B352-F431-462F-9BDF-03CB6795939E}.Debug|x64.Build.0 = Debug|Any CPU
+		{0184B352-F431-462F-9BDF-03CB6795939E}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{0184B352-F431-462F-9BDF-03CB6795939E}.Debug|x86.Build.0 = Debug|Any CPU
+		{0184B352-F431-462F-9BDF-03CB6795939E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0184B352-F431-462F-9BDF-03CB6795939E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0184B352-F431-462F-9BDF-03CB6795939E}.Release|x64.ActiveCfg = Release|Any CPU
+		{0184B352-F431-462F-9BDF-03CB6795939E}.Release|x64.Build.0 = Release|Any CPU
+		{0184B352-F431-462F-9BDF-03CB6795939E}.Release|x86.ActiveCfg = Release|Any CPU
+		{0184B352-F431-462F-9BDF-03CB6795939E}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -187,5 +201,6 @@ Global
 		{5ADB828D-EABE-4443-9F7C-A584698272B5} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{1F280F00-080F-434E-98D9-C01A25BA5C09} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{5FB4BDB4-5D7A-4733-9BA4-607B913E59E8} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{0184B352-F431-462F-9BDF-03CB6795939E} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal

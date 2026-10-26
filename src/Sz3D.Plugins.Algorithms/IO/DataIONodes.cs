@@ -30,8 +30,8 @@ public sealed class LoadImageNode : NodeBase
     }
 }
 
-/// <summary>基础算子：从文本 XYZ/CSV 文件加载点云。</summary>
-[NodeType(Category = "基础算子", Name = "加载点云", Description = "读取 XYZ/CSV 点云文件（每行 x y z），输出点云")]
+/// <summary>基础算子：从 XYZ/CSV 文本或 PLY（ASCII / binary_little_endian）文件加载点云。</summary>
+[NodeType(Category = "基础算子", Name = "加载点云", Description = "读取 XYZ/CSV/PLY 点云文件，输出点云")]
 public sealed class LoadPointCloudNode : NodeBase
 {
     [NodeParameter] public string FilePath { get; set; } = "";
@@ -47,10 +47,41 @@ public sealed class LoadPointCloudNode : NodeBase
             throw new FileNotFoundException("点云文件不存在", FilePath);
         }
 
-        var cloud = LoadXyz(FilePath);
-        ctx.SetOutput("PointCloud", cloud);
-        ctx.LogInfo($"已加载点云 {Path.GetFileName(FilePath)}（{cloud.Count} 点）");
+        try
+        {
+            // 路由：.ply（或以 ply 魔数开头）用 PLY 解析器，其余文本格式走 LoadXyz。
+            var cloud = IsPlyFile(FilePath)
+                ? PlyPointCloudReader.Read(FilePath)
+                : LoadXyz(FilePath);
+            ctx.SetOutput("PointCloud", cloud);
+            ctx.LogInfo($"已加载点云 {Path.GetFileName(FilePath)}（{cloud.Count} 点）");
+        }
+        catch (Exception ex)
+        {
+            ctx.LogError($"加载点云失败 {Path.GetFileName(FilePath)}: {ex.Message}");
+            throw;
+        }
+
         return Task.CompletedTask;
+    }
+
+    /// <summary>按扩展名优先、文件头魔数兜底判断是否为 PLY 文件。</summary>
+    private static bool IsPlyFile(string path)
+    {
+        if (string.Equals(Path.GetExtension(path), ".ply", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // 无 .ply 扩展名时，探测文件头前 3 字节是否为 ASCII "ply"。
+        try
+        {
+            using var stream = File.OpenRead(path);
+            Span<byte> magic = stackalloc byte[3];
+            return stream.Read(magic) == 3 && magic is [0x70, 0x6C, 0x79];
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     private static PointCloud LoadXyz(string path)
