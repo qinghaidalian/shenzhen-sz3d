@@ -607,12 +607,12 @@ public class AutoSaveService
 
     public void OnGraphExecutionCompleted()
     {
-        var path = $"./autosave/autosave_{_manager.CurrentProject.Name}.rvsp";
+        var path = $"./autosave/autosave_{_manager.CurrentProject.Name}.sz3d";
         _manager.SaveTo(path);
     }
 
     public bool HasRecoveryFile(string projectName)
-        => File.Exists($"./autosave/autosave_{projectName}.rvsp");
+        => File.Exists($"./autosave/autosave_{projectName}.sz3d");
 }
 ```
 
@@ -1053,7 +1053,7 @@ protected override void OnStartup(StartupEventArgs e)
 
 ### Property 21: 项目序列化往返一致性
 
-*For any* project state (graph topology, node parameters, canvas layout), serializing it to a `.rvsp` file and then deserializing it must produce a project with an identical graph topology (same node IDs, types, connections), identical node parameter values, and canvas positions equal within 0.01 pixels.
+*For any* project state (graph topology, node parameters, canvas layout), serializing it to a `.sz3d` file and then deserializing it must produce a project with an identical graph topology (same node IDs, types, connections), identical node parameter values, and canvas positions equal within 0.01 pixels.
 
 **Validates: Requirements 6.1, 6.2**
 
@@ -1061,7 +1061,7 @@ protected override void OnStartup(StartupEventArgs e)
 
 ### Property 22: 缺失插件占位节点行为
 
-*For any* `.rvsp` project file that references one or more unloaded plugin IDs, loading the project must: (a) produce exactly one `PlaceholderNode` per missing node type, (b) display the list of missing plugin IDs to the user, (c) preserve the graph topology for all non-missing nodes.
+*For any* `.sz3d` project file that references one or more unloaded plugin IDs, loading the project must: (a) produce exactly one `PlaceholderNode` per missing node type, (b) display the list of missing plugin IDs to the user, (c) preserve the graph topology for all non-missing nodes.
 
 **Validates: Requirements 6.3**
 
@@ -1093,6 +1093,6 @@ protected override void OnStartup(StartupEventArgs e)
 
 ### Property 26: 自动保存恢复往返
 
-*For any* project state at the moment a `Graph` execution completes successfully, the auto-saved file at `./autosave/autosave_<project_name>.rvsp` must exist and must be deserializable to a project with an equivalent graph and node parameters.
+*For any* project state at the moment a `Graph` execution completes successfully, the auto-saved file at `./autosave/autosave_<project_name>.sz3d` must exist and must be deserializable to a project with an equivalent graph and node parameters.
 
 **Validates: Requirements 8.5**

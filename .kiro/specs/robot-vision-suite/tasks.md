@@ -187,12 +187,12 @@
 - [ ] 10. 项目管理与持久化
   - [ ] 10.1 实现数据传输对象（DTO）与 JSON 序列化
     - 实现 `ProjectFile`、`GraphDto`、`NodeDto`、`ConnectionDto`、`CanvasLayoutDto` record 类型
-    - 使用 `System.Text.Json` 实现 `.rvsp` 文件的序列化与反序列化
+    - 使用 `System.Text.Json` 实现 `.sz3d` 文件的序列化与反序列化
     - `NodeDto.TypeId` 格式为 `"{PluginId}:{NodeTypeName}"`
     - _Requirements: 6.1, 6.2_
 
   - [ ] 10.2 实现 `ProjectLoader`（含缺失插件占位节点处理）
-    - 反序列化 `.rvsp` 文件，检测引用了但当前未加载的插件 ID
+    - 反序列化 `.sz3d` 文件，检测引用了但当前未加载的插件 ID
     - 缺失节点替换为 `PlaceholderNode`（灰色虚框，标注缺失插件名称），向用户显示缺失插件列表
     - 对于未缺失节点，正常还原 Graph 拓扑、节点参数、Canvas 布局
     - _Requirements: 6.2, 6.3_
@@ -200,7 +200,7 @@
   - [ ]* 10.3 为项目序列化编写属性测试（Property 21、22）
     - **Property 21: 项目序列化往返一致性** — 任意项目状态序列化后反序列化，必须产生相同图拓扑（相同节点 ID、类型、连接）、相同节点参数值、Canvas 位置误差在 0.01 像素以内
     - **Validates: Requirements 6.1, 6.2**
-    - **Property 22: 缺失插件占位节点行为** — 引用未加载插件的 `.rvsp` 文件加载时，每个缺失节点类型恰好产生一个 `PlaceholderNode`，向用户显示缺失插件 ID 列表，非缺失节点的图拓扑保持不变
+    - **Property 22: 缺失插件占位节点行为** — 引用未加载插件的 `.sz3d` 文件加载时，每个缺失节点类型恰好产生一个 `PlaceholderNode`，向用户显示缺失插件 ID 列表，非缺失节点的图拓扑保持不变
     - **Validates: Requirements 6.3**
 
   - [ ] 10.4 实现最近项目列表与模板功能
@@ -216,7 +216,7 @@
     - **Validates: Requirements 6.6**
 
   - [ ] 10.6 实现 `AutoSaveService`（自动保存与崩溃恢复）
-    - Graph 执行成功完成后自动保存至 `./autosave/autosave_<project_name>.rvsp`
+    - Graph 执行成功完成后自动保存至 `./autosave/autosave_<project_name>.sz3d`
     - Platform 启动时检测自动保存文件，提示用户是否恢复
     - _Requirements: 8.5_
 
@@ -296,7 +296,7 @@
 - [ ] 15. 集成联调与最终检查点
   - [ ] 15.1 集成所有子系统并完成端到端联调
     - 验证从拖入节点 → 连线 → 运行 → 可视化结果的完整流程
-    - 验证项目保存/加载往返（`.rvsp` 文件）
+    - 验证项目保存/加载往返（`.sz3d` 文件）
     - 验证插件热重载后节点库正确刷新
     - _Requirements: 1.1–1.10, 2.1–2.6, 4.1–4.7, 5.1–5.7, 6.1–6.6_
 

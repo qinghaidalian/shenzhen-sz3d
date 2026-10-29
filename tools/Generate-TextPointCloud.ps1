@@ -1,0 +1,223 @@
+<#
+.SYNOPSIS
+    生成一个把指定文字（默认"开始"）点阵化的三维点云文件。
+
+.DESCRIPTION
+    1. 用 System.Drawing 将文字渲染到位图，得到字形的填充像素掩膜。
+    2. 在掩膜的填充像素范围内随机撒点，直到达到目标点数（默认 500 万）。
+       - X/Y 来自像素坐标（归一化、Y 轴翻转为常规数学方向）。
+       - Z 加一点随机厚度，让点云呈现浮雕板状而非纯平面。
+    3. 按 -Format 写出：
+       - Xyz（默认）      —— 文本，每行 "x y z"，可被 LoadPointCloudNode 直接加载。
+       - PlyBinary        —— binary_little_endian PLY（x/y/z float + r/g/b uchar），
+                              更小更快但当前加载节点不支持（仅用于后续实现二进制解析后的测试）。
+
+.PARAMETER Text
+    要点阵化的文字，默认 "开始"。
+
+.PARAMETER PointCount
+    目标点数，默认 5000000。
+
+.PARAMETER OutPath
+    输出文件路径，默认 .\assets\text-pointcloud.xyz。
+
+.PARAMETER Format
+    输出格式：Xyz（文本，默认）或 PlyBinary（二进制 PLY）。
+
+.EXAMPLE
+    powershell -File ./tools/Generate-TextPointCloud.ps1
+    生成默认的文本 XYZ 点云（LoadPointCloudNode 可直接加载）。
+
+.EXAMPLE
+    powershell -File ./tools/Generate-TextPointCloud.ps1 -Format PlyBinary -OutPath .\assets\text-pointcloud.ply
+#>
+[CmdletBinding()]
+param(
+    [string]$Text = '开始',
+    [int]$PointCount = 5000000,
+    [string]$OutPath = (Join-Path $PSScriptRoot '..\assets\text-pointcloud.xyz'),
+    [double]$Thickness = 0.04,
+    [int]$Seed = 20260101,
+    # 输出格式：
+    #   Xyz          —— 文本 XYZ（每行 "x y z"，空格分隔），LoadPointCloudNode 可直接读取（默认）
+    #   PlyBinary    —— binary_little_endian PLY（x/y/z float + r/g/b uchar），更小更快但当前加载节点不支持
+    [ValidateSet('Xyz', 'PlyBinary')]
+    [string]$Format = 'Xyz'
+)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+
+# ── 1. 渲染文字到位图，拿到字形填充掩膜 ─────────────────────────
+# 位图分辨率越高，撒点后字形边缘越细腻；这里按文字长度自适应宽度。
+$height = 512
+$width  = [int]([Math]::Max(512, $Text.Length * 460))
+
+$bmp = New-Object System.Drawing.Bitmap $width, $height
+$g   = [System.Drawing.Graphics]::FromImage($bmp)
+try {
+    $g.Clear([System.Drawing.Color]::Black)
+    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+    $g.SmoothingMode     = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+
+    # 选一个覆盖 CJK 的字体；黑体/微软雅黑在 Windows 上稳定存在。
+    $fontFamily = 'Microsoft YaHei'
+    $fontSize   = 340
+    $font = New-Object System.Drawing.Font($fontFamily, $fontSize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
+
+    $fmt = New-Object System.Drawing.StringFormat
+    $fmt.Alignment     = [System.Drawing.StringAlignment]::Center
+    $fmt.LineAlignment = [System.Drawing.StringAlignment]::Center
+    $rect = New-Object System.Drawing.RectangleF 0, 0, $width, $height
+    $g.DrawString($Text, $font, [System.Drawing.Brushes]::White, $rect, $fmt)
+}
+finally {
+    $g.Dispose()
+}
+
+# 把位图像素读进一个紧凑的亮度数组（LockBits，避免逐像素 GetPixel 的巨慢）。
+$rectLock = New-Object System.Drawing.Rectangle 0, 0, $width, $height
+$data = $bmp.LockBits($rectLock, [System.Drawing.Imaging.ImageLockMode]::ReadOnly, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$stride = $data.Stride
+$buffer = New-Object byte[] ($stride * $height)
+[System.Runtime.InteropServices.Marshal]::Copy($data.Scan0, $buffer, 0, $buffer.Length)
+$bmp.UnlockBits($data)
+$bmp.Dispose()
+
+# 收集所有"填充"像素（亮度阈值），作为撒点的候选坐标池。
+$fill = [System.Collections.Generic.List[int]]::new()
+for ($y = 0; $y -lt $height; $y++) {
+    $row = $y * $stride
+    for ($x = 0; $x -lt $width; $x++) {
+        # 32bppArgb 内存布局为 BGRA，取 B 通道近似亮度即可（文字为白色）。
+        if ($buffer[$row + $x * 4] -gt 96) {
+            # 用单个 int 打包像素索引，节省内存：index = y * width + x
+            $fill.Add($y * $width + $x)
+        }
+    }
+}
+
+if ($fill.Count -eq 0) {
+    throw "字形掩膜为空：字体 '$fontFamily' 可能未安装或无法渲染 '$Text'。"
+}
+
+Write-Host ("掩膜填充像素数: {0:N0} （位图 {1}x{2}）" -f $fill.Count, $width, $height)
+
+# ── 2. 在填充像素内随机撒点，达到目标点数 ─────────────────────────
+$rng = [System.Random]::new($Seed)
+
+# 坐标归一化：让 X 落在 [-aspect, aspect]，Y 落在 [-1, 1]，保持宽高比。
+$aspect = $width / $height
+$invW   = 1.0 / $width
+$invH   = 1.0 / $height
+
+$dir = Split-Path -Parent $OutPath
+if ($dir -and -not (Test-Path $dir)) {
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+}
+$OutPath = [System.IO.Path]::GetFullPath($OutPath)
+
+$fillCount = $fill.Count
+$progressEvery = [int]($PointCount / 20)
+
+# 单点坐标计算：从填充像素池里随机取一个像素，加亚像素抖动并归一化翻转 Y。
+# 返回 [X, Y, Z]（float）。
+function Get-Point {
+    $packed = $fill[$rng.Next($fillCount)]
+    $px = $packed % $width
+    $py = [int]($packed / $width)
+
+    $fx = ($px + $rng.NextDouble()) * $invW      # 0..1
+    $fy = ($py + $rng.NextDouble()) * $invH      # 0..1
+
+    # 归一化并翻转 Y（位图 Y 向下，3D 习惯 Y 向上）。
+    $X = ($fx * 2.0 - 1.0) * $aspect
+    $Y = -($fy * 2.0 - 1.0)
+    $Z = ($rng.NextDouble() - 0.5) * 2.0 * $Thickness
+    return @($X, $Y, $Z, $fx)
+}
+
+if ($Format -eq 'Xyz') {
+    # ── 文本 XYZ：每行 "x y z"（不变文化的 "." 小数点，空格分隔）──
+    # LoadPointCloudNode.LoadXyz 逐行读、按空格/逗号/制表符分割、取前三列。
+    # 用带缓冲的 StreamWriter + 分批拼接，避免 500 万次单独 WriteLine 的开销。
+    $ci = [System.Globalization.CultureInfo]::InvariantCulture
+    $enc = New-Object System.Text.UTF8Encoding($false)   # 无 BOM，避免首行解析异常
+    $sw = New-Object System.IO.StreamWriter($OutPath, $false, $enc, 1048576)
+    try {
+        $sw.WriteLine("# XYZ point cloud generated by Generate-TextPointCloud.ps1")
+        $sw.WriteLine("# text=$Text  points=$PointCount")
+
+        $batch = New-Object System.Text.StringBuilder (65536)
+        for ($i = 0; $i -lt $PointCount; $i++) {
+            $p = Get-Point
+            [void]$batch.Append($p[0].ToString('R', $ci))
+            [void]$batch.Append(' ')
+            [void]$batch.Append($p[1].ToString('R', $ci))
+            [void]$batch.Append(' ')
+            [void]$batch.Append($p[2].ToString('R', $ci))
+            [void]$batch.Append("`n")
+
+            if (($i % 65536) -eq 0) {
+                $sw.Write($batch.ToString())
+                [void]$batch.Clear()
+                if ($progressEvery -gt 0 -and ($i % $progressEvery) -lt 65536) {
+                    Write-Host ("  写入进度: {0,3:N0}%`r" -f (100.0 * $i / $PointCount)) -NoNewline
+                }
+            }
+        }
+        $sw.Write($batch.ToString())
+        $sw.Flush()
+    }
+    finally {
+        $sw.Dispose()
+    }
+}
+else {
+    # ── binary_little_endian PLY：x/y/z float + r/g/b uchar ──
+    $fs = [System.IO.File]::Create($OutPath)
+    $bw = New-Object System.IO.BinaryWriter($fs)
+    try {
+        # 注释里的文字用 U+XXXX 码点表示，避免非 ASCII 字节破坏 PLY 头。
+        $codePoints = (($Text.ToCharArray() | ForEach-Object { 'U+{0:X4}' -f [int]$_ }) -join ' ')
+        $header = @"
+ply
+format binary_little_endian 1.0
+comment Generated by Generate-TextPointCloud.ps1 text codepoints: $codePoints
+element vertex $PointCount
+property float x
+property float y
+property float z
+property uchar red
+property uchar green
+property uchar blue
+end_header
+
+"@ -replace "`r`n", "`n"
+        $bw.Write([System.Text.Encoding]::ASCII.GetBytes($header))
+
+        for ($i = 0; $i -lt $PointCount; $i++) {
+            $p = Get-Point
+            $bw.Write([float]$p[0]); $bw.Write([float]$p[1]); $bw.Write([float]$p[2])
+            # 颜色：按归一化 X（$p[3]）做蓝→青→绿渐变。
+            $t = $p[3]
+            $bw.Write([byte](40 + 60 * $t))
+            $bw.Write([byte](120 + 135 * $t))
+            $bw.Write([byte](255 - 120 * $t))
+
+            if ($progressEvery -gt 0 -and ($i % $progressEvery) -eq 0) {
+                Write-Host ("  写入进度: {0,3:N0}%`r" -f (100.0 * $i / $PointCount)) -NoNewline
+            }
+        }
+        $bw.Flush()
+    }
+    finally {
+        $bw.Dispose()
+        $fs.Dispose()
+    }
+}
+
+$sizeMB = [Math]::Round((Get-Item $OutPath).Length / 1MB, 1)
+Write-Host ""
+Write-Host ("完成：{0}" -f $OutPath)
+Write-Host ("格式：{0}  点数：{1:N0}  文件大小：{2} MB" -f $Format, $PointCount, $sizeMB)

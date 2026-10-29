@@ -109,6 +109,8 @@ public sealed class MainViewModel : ViewModelBase
             (level, msg) => Logs.Add(new LogEntry(Now(), "3d_camera", level, msg)));
         Editor.AttachLivePointCloudSink(_livePointCloud);
 
+        Editor.AttachParameterLog((level, msg) => Logs.Add(new LogEntry(Now(), "rvs_kernel", level, msg)));
+
         NewCommand     = new RelayCommand<object>(_ => NewProject());
         LoadCommand    = new RelayCommand<object>(_ => LoadProject());
         SaveCommand    = new RelayCommand<object>(_ => SaveProject());

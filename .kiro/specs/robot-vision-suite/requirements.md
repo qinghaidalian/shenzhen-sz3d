@@ -130,9 +130,9 @@
 
 #### Acceptance Criteria
 
-1. THE Platform SHALL 支持将当前 Project（包含 Graph 拓扑、节点参数、Canvas 布局信息）以 JSON 格式序列化并保存至用户指定的 .rvsp 文件。
-2. WHEN 用户打开一个 .rvsp 文件，THE Platform SHALL 反序列化该文件，还原 Graph 拓扑、节点参数及 Canvas 布局，并在 Canvas 上完整呈现该项目流程。
-3. IF 用户打开的 .rvsp 文件引用了当前 Platform 中未加载的 NodePlugin，THEN THE Platform SHALL 显示缺失插件列表，并允许用户在确认后以"占位节点"方式加载项目，缺失节点以灰色虚框显示，标注缺失插件名称。
+1. THE Platform SHALL 支持将当前 Project（包含 Graph 拓扑、节点参数、Canvas 布局信息）以 JSON 格式序列化并保存至用户指定的 .sz3d 文件。
+2. WHEN 用户打开一个 .sz3d 文件，THE Platform SHALL 反序列化该文件，还原 Graph 拓扑、节点参数及 Canvas 布局，并在 Canvas 上完整呈现该项目流程。
+3. IF 用户打开的 .sz3d 文件引用了当前 Platform 中未加载的 NodePlugin，THEN THE Platform SHALL 显示缺失插件列表，并允许用户在确认后以"占位节点"方式加载项目，缺失节点以灰色虚框显示，标注缺失插件名称。
 4. THE Platform SHALL 支持"最近项目"功能，记录最近打开的不少于 10 个项目的文件路径，WHEN 用户从菜单访问"最近项目"，THE Platform SHALL 显示带文件路径提示的项目列表供快速打开。
 5. WHEN 用户尝试关闭包含未保存修改的 Project，THE Platform SHALL 弹出确认对话框提示用户保存，用户可选择"保存并关闭"、"不保存关闭"或"取消"。
 6. THE Platform SHALL 支持项目模板功能，内置不少于 3 个常用场景模板（如"基础点云采集"、"手眼标定"、"缺陷检测"），WHEN 用户从模板新建项目，THE Platform SHALL 加载对应模板的预置 Graph 结构。
@@ -164,7 +164,7 @@
 2. WHILE Canvas 上存在不超过 200 个 Node 及 300 条 Connection 时，THE Canvas SHALL 维持节点拖拽与连线操作的交互帧率不低于 60 FPS。
 3. THE ExecutionEngine SHALL 在单个节点执行线程外维护独立的 UI 线程，确保 Graph 执行期间 Canvas 与 VisualizerPanel 的 UI 响应时间不超过 100ms。
 4. IF Platform 运行过程中发生未处理的异常，THEN THE Platform SHALL 捕获该异常，将完整堆栈信息写入 `./logs/crash_<timestamp>.log` 文件，并向用户显示"程序遇到错误，已保存崩溃日志"的提示，不直接崩溃退出。
-5. THE Platform SHALL 在每次 Graph 成功执行完成后，自动将当前 Project 状态保存至临时文件（`./autosave/autosave_<project_name>.rvsp`），WHEN Platform 在上次自动保存后异常退出并重新启动，THE Platform SHALL 检测到自动保存文件并提示用户是否恢复。
+5. THE Platform SHALL 在每次 Graph 成功执行完成后，自动将当前 Project 状态保存至临时文件（`./autosave/autosave_<project_name>.sz3d`），WHEN Platform 在上次自动保存后异常退出并重新启动，THE Platform SHALL 检测到自动保存文件并提示用户是否恢复。
 
 ---
 

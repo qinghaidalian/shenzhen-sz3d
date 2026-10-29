@@ -5,7 +5,7 @@ using Xunit;
 namespace Sz3D.Core.Infrastructure.Tests;
 
 /// <summary>
-/// 项目文件（.rvsp）DTO 的 JSON 序列化契约测试。
+/// 项目文件（.sz3d）DTO 的 JSON 序列化契约测试。
 /// 验证节点、连线、分组、节点参数经 System.Text.Json 往返后完整保留，
 /// 对应 UI 层 ProjectSerializer 使用的同一套序列化选项。
 /// </summary>

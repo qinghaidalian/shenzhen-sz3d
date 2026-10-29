@@ -18,7 +18,7 @@
 | **Grpc.AspNetCore** | AI 推理后端服务 | `Sz3D.Backend.AiService` 进程暴露 gRPC 接口（LoadModel / Infer / …） |
 | **Grpc.Net.Client** · **Google.Protobuf** · **Grpc.Tools** | gRPC 客户端 | `DeepLearningPlugin` 节点通过 gRPC stub 调用 AiService，proto 生成客户端代码 |
 | **NModbus** | Modbus TCP 通讯 | 工业通讯节点 |
-| **System.Text.Json** | 项目文件序列化 | .rvsp 文件格式（JSON），不用 Newtonsoft.Json |
+| **System.Text.Json** | 项目文件序列化 | .sz3d 文件格式（JSON），不用 Newtonsoft.Json |
 
 ## 测试框架
 
@@ -40,7 +40,7 @@
 
 ## 项目文件格式
 
-- 扩展名：`.rvsp`
+- 扩展名：`.sz3d`
 - 格式：JSON（`System.Text.Json`）
 - 包含：Graph 拓扑、节点参数、Canvas 布局信息
 - `NodeDto.TypeId` 格式：`"{PluginId}:{NodeTypeName}"`

@@ -5,14 +5,14 @@ using Sz3D.Core.Infrastructure.Models;
 namespace Sz3D.Presentation.WPF.Services;
 
 /// <summary>
-/// 项目文件（<c>.rvsp</c>，JSON）读写服务。
+/// 项目文件（<c>.sz3d</c>，JSON）读写服务。
 /// 负责 <see cref="ProjectFile"/> DTO 与磁盘 JSON 文本之间的序列化/反序列化，
 /// 不涉及图模型重建（由 <see cref="ViewModels.NodeEditorViewModel"/> 负责 DTO↔运行时转换）。
 /// </summary>
 public static class ProjectSerializer
 {
     /// <summary>项目文件扩展名（含点）。</summary>
-    public const string Extension = ".rvsp";
+    public const string Extension = ".sz3d";
 
     private static readonly JsonSerializerOptions Options = new()
     {

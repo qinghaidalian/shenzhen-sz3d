@@ -1,11 +1,11 @@
 ; Robot Vision Suite (RVS) 安装脚本
 ; 使用 Inno Setup 6 编译。自包含 .NET 10 发布，目标机器无需预装 .NET 运行时。
 ;
-; 语言说明：Inno Setup 6 默认安装不自带简体中文语言文件（ChineseSimplified.isl
-; 属于社区维护的非官方语言文件，默认 Languages 目录下不存在）。为保证脚本在干净
-; 安装的 Inno Setup 上也能正常编译，这里使用自带的英文 Default.isl。
-; 若需简体中文向导界面，可将 ChineseSimplified.isl 放入 Inno Setup 的 Languages
-; 目录后，把下方 [Languages] 段替换为该文件。
+; 语言说明：向导界面使用简体中文。Inno Setup 6 默认安装不自带简体中文语言文件
+; （ChineseSimplified.isl 为社区维护的非官方语言文件），需预先将其放入 Inno Setup
+; 的 Languages 目录（compiler:Languages\ChineseSimplified.isl）后方可编译本脚本。
+; 本项目使用的中文语言文件来自 kira-96/Inno-Setup-Chinese-Simplified-Translation。
+; 若在未放置该语言文件的机器上编译会报错找不到语言文件，此时可改回英文 Default.isl。
 
 #define MyAppName "Robot Vision Suite"
 #define MyAppVersion "1.0.0"
@@ -32,7 +32,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

@@ -19,7 +19,7 @@ public sealed record GraphDto
     public List<GroupDto>      Groups      { get; init; } = [];
 }
 
-/// <summary>分组矩形的持久化 DTO（.rvsp JSON）。</summary>
+/// <summary>分组矩形的持久化 DTO（.sz3d JSON）。</summary>
 public sealed record GroupDto
 {
     public Guid   Id     { get; init; }

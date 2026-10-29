@@ -172,6 +172,17 @@ public sealed class NodeEditorViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasImageOutput)); // 触发「无图像输出」提示隐藏
     }
 
+    // 属性面板参数非法输入的日志回调 (level, message)，由 MainViewModel 注入。
+    private Action<string, string>? _parameterLog;
+
+    /// <summary>注入属性面板参数的日志回调，用于记录非法输入（之后创建的节点生效）。</summary>
+    /// <param name="log">日志回调 <c>(level, message)</c>，需在 UI 线程调用。</param>
+    public void AttachParameterLog(Action<string, string> log)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        _parameterLog = log;
+    }
+
     public NodeEditorViewModel()
     {
         // Nodify 在拖出连接点时已通过 OneWayToSource 回写 PendingConnection.Source
@@ -275,7 +286,7 @@ public sealed class NodeEditorViewModel : ViewModelBase
         // 反射出 [NodeParameter] 属性，供属性面板编辑
         foreach (var prop in node.Instance.GetType().GetProperties()
                      .Where(p => p.GetCustomAttribute<NodeParameterAttribute>() is not null))
-            vm.Parameters.Add(new ParameterViewModel(node.Instance, prop));
+            vm.Parameters.Add(new ParameterViewModel(node.Instance, prop, _parameterLog));
 
         Nodes.Add(vm);
         // Nodes 仍是节点的权威集合（供执行/连线逻辑使用）；Items 是渲染用的异构集合。
@@ -402,7 +413,7 @@ public sealed class NodeEditorViewModel : ViewModelBase
     private void RefreshSelectedNode() =>
         SelectedNode = Nodes.FirstOrDefault(n => n.IsSelected);
 
-    // ── 项目文件（.rvsp）持久化：运行时图 ↔ DTO ──────────────────
+    // ── 项目文件（.sz3d）持久化：运行时图 ↔ DTO ──────────────────
 
     /// <summary>
     /// 把当前画布（节点、连线、分组、各节点参数、画布视图状态）快照为可序列化的
