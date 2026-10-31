@@ -5,6 +5,7 @@
         xmlns:hx="http://helix-toolkit.org/wpf/SharpDX"
         xmlns:vm="clr-namespace:Sz3D.Presentation.WPF.ViewModels"
         xmlns:svc="clr-namespace:Sz3D.Presentation.WPF.Services"
+        xmlns:graph="clr-namespace:Sz3D.Core.Infrastructure.Graph;assembly=Sz3D.Core.Infrastructure"
         xmlns:avalondock="https://github.com/Dirkster99/AvalonDock"
         xmlns:avalondockTheme="clr-namespace:AvalonDock.Themes;assembly=AvalonDock.Themes.VS2013"
         xmlns:adctrl="clr-namespace:AvalonDock.Controls;assembly=AvalonDock"
@@ -399,6 +400,29 @@
                                                 <nodify:Node Header="{Binding Title}"
                                                              Input="{Binding Input}"
                                                              Output="{Binding Output}">
+                                                    <!-- 执行状态高亮：黄=运行中、绿=成功、红=失败；空闲沿用默认节点外观 -->
+                                                    <nodify:Node.Style>
+                                                        <Style TargetType="{x:Type nodify:Node}"
+                                                               BasedOn="{StaticResource {x:Type nodify:Node}}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding ExecutionState}"
+                                                                             Value="{x:Static graph:NodeExecutionState.Running}">
+                                                                    <Setter Property="BorderBrush" Value="#FFC107"/>
+                                                                    <Setter Property="BorderThickness" Value="2"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding ExecutionState}"
+                                                                             Value="{x:Static graph:NodeExecutionState.Completed}">
+                                                                    <Setter Property="BorderBrush" Value="#4CAF50"/>
+                                                                    <Setter Property="BorderThickness" Value="2"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding ExecutionState}"
+                                                                             Value="{x:Static graph:NodeExecutionState.Error}">
+                                                                    <Setter Property="BorderBrush" Value="#F44336"/>
+                                                                    <Setter Property="BorderThickness" Value="2"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </nodify:Node.Style>
                                                     <nodify:Node.ContextMenu>
                                                         <ContextMenu>
                                                             <MenuItem Header="删除节点" Command="{Binding DeleteCommand}"/>

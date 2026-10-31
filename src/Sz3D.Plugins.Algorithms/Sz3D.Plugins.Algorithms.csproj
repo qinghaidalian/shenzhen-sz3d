@@ -11,6 +11,8 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <PackageReference Include="OpenCvSharp4" Version="4.10.0.20241108" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.10.0.20241108" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -19,6 +21,9 @@
     <Nullable>enable</Nullable>
     <!-- 启用 WPF 成像类型（System.Windows.Media.Imaging），用于 2D 算子的图像编解码，无需额外 NuGet 依赖 -->
     <UseWPF>true</UseWPF>
+    <!-- 让 OpenCvSharp 托管程序集与 runtimes/*/native 原生 DLL 随本插件工程输出一并复制，
+         使插件在独立 AssemblyLoadContext 从 ./plugins/ 隔离加载时也能解析原生库，避免 DllNotFound。 -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
 

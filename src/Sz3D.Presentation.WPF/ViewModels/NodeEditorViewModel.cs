@@ -45,6 +45,15 @@ public sealed class NodeViewModel : CanvasItemViewModel
     public NodeModel Model { get; }
     public string Title => Model.DisplayName;
 
+    private NodeExecutionState _executionState = NodeExecutionState.Idle;
+
+    /// <summary>当前执行状态，驱动画布节点边框颜色。</summary>
+    public NodeExecutionState ExecutionState
+    {
+        get => _executionState;
+        set => Set(ref _executionState, value);
+    }
+
     /// <summary>位置变更时回写模型的画布坐标。</summary>
     protected override void OnLocationChanged(Point value)
     {
@@ -572,11 +581,18 @@ public sealed class NodeEditorViewModel : ViewModelBase
     public async Task ExecuteAsync(Action<string, string> log)
     {
         var store = new Dictionary<PortId, object?>();
+        var order = _graph.TopologicalOrder();
+        var vmById = Nodes.ToDictionary(n => n.Model.Id);
 
-        foreach (var node in _graph.TopologicalOrder())
+        // 每次运行开始时把所有节点复位为空闲，清掉上一次运行的高亮
+        foreach (var node in _graph.Nodes)
+            SetExecutionState(node, vmById.GetValueOrDefault(node.Id), NodeExecutionState.Idle);
+
+        foreach (var node in order)
         {
             if (node.Instance is null) continue;
-            node.ExecutionState = NodeExecutionState.Running;
+            var vm = vmById.GetValueOrDefault(node.Id);
+            SetExecutionState(node, vm, NodeExecutionState.Running);
 
             // 沿每条连线把上游输出传播到下游输入
             foreach (var conn in _graph.Connections.Where(c => c.TargetNodeId == node.Id))
@@ -586,34 +602,50 @@ public sealed class NodeEditorViewModel : ViewModelBase
             try
             {
                 await node.Instance.ExecuteAsync(ctx, CancellationToken.None);
-                node.ExecutionState = NodeExecutionState.Completed;
+                SetExecutionState(node, vm, NodeExecutionState.Completed);
             }
             catch (Exception ex)
             {
-                node.ExecutionState = NodeExecutionState.Error;
+                SetExecutionState(node, vm, NodeExecutionState.Error);
                 log("error", $"{node.DisplayName} 执行失败: {ex.Message}");
             }
         }
 
-        ExtractOutputs(store);
+        ExtractOutputs(store, order, log);
     }
 
-    private void ExtractOutputs(Dictionary<PortId, object?> store)
+    /// <summary>同时写入 Core 模型与画布视图模型的执行状态（后者驱动边框颜色）。</summary>
+    private static void SetExecutionState(NodeModel node, NodeViewModel? vm, NodeExecutionState state)
+    {
+        node.ExecutionState = state;
+        if (vm is not null)
+            vm.ExecutionState = state;
+    }
+
+    private void ExtractOutputs(
+        Dictionary<PortId, object?> store,
+        IReadOnlyList<NodeModel> order,
+        Action<string, string> log)
     {
         BitmapImage? img = null;
         PointCloud? cloud = null;
+        NodeModel? imageSource = null;
 
-        // 显示管线「末端」结果：优先取未连向任何下游输入的输出端口（叶子输出），
-        // 这样 2D/3D 视图呈现的是整条流程的最终产物，而非上游原始数据。
-        // 若没有任何末端输出（极端情况），再回退到任意可用输出。
+        // 显示管线「末端」结果，按拓扑倒序遍历（第一个命中即最下游）：
+        // 1) 叶子阶段：只看未连向任何下游输入的输出端口，取拓扑上最下游的产物；
+        // 2) 兜底阶段：两类结果都没拿到时，放宽到全部输出端口，但只看执行成功的节点，
+        //    即取「最后一个成功产出图像的节点」，并在日志中告警 2D 视图显示的并非末端结果。
+        // 节点内部仍按端口声明顺序遍历（如轮廓检测优先取 Image）。
         var connectedOutputs = _graph.Connections.Select(c => c.OutputPort).ToHashSet();
 
         bool TryCollect(bool leafOnly)
         {
             var found = false;
-            foreach (var node in _graph.Nodes)
+            for (var i = order.Count - 1; i >= 0; i--)
             {
+                var node = order[i];
                 if (node.Instance is null) continue;
+                if (!leafOnly && node.ExecutionState != NodeExecutionState.Completed) continue;
                 foreach (var port in node.Instance.OutputPorts)
                 {
                     var portId = new PortId(node.Id, port.Name);
@@ -623,6 +655,7 @@ public sealed class NodeEditorViewModel : ViewModelBase
                     {
                         case byte[] bytes when img is null:
                             img = ImageHelper.BytesToBitmap(bytes);
+                            imageSource = node;
                             found = true;
                             break;
                         case PointCloud c when cloud is null:
@@ -638,7 +671,11 @@ public sealed class NodeEditorViewModel : ViewModelBase
         // 第一轮只看末端输出；若两类结果都没拿到，再放宽到全部输出兜底。
         TryCollect(leafOnly: true);
         if (img is null && cloud is null)
+        {
             TryCollect(leafOnly: false);
+            if (img is not null && imageSource is not null)
+                log("warning", $"末端节点无图像输出，2D 视图显示的是「{imageSource.DisplayName}」的结果");
+        }
 
         ImageOutput = img;
         CloudOutput = cloud;
