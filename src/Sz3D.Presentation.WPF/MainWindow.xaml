@@ -5,6 +5,7 @@
         xmlns:hx="http://helix-toolkit.org/wpf/SharpDX"
         xmlns:vm="clr-namespace:Sz3D.Presentation.WPF.ViewModels"
         xmlns:svc="clr-namespace:Sz3D.Presentation.WPF.Services"
+        xmlns:views="clr-namespace:Sz3D.Presentation.WPF.Views"
         xmlns:graph="clr-namespace:Sz3D.Core.Infrastructure.Graph;assembly=Sz3D.Core.Infrastructure"
         xmlns:avalondock="https://github.com/Dirkster99/AvalonDock"
         xmlns:avalondockTheme="clr-namespace:AvalonDock.Themes;assembly=AvalonDock.Themes.VS2013"
@@ -321,12 +322,22 @@
                                                     BackgroundColor="#111214"
                                                     ShowCoordinateSystem="False"
                                                     ShowViewCube="False">
+                                        <!-- 左键拖拽旋转、中键拖拽平移（右键旋转/滚轮缩放沿用 Helix 默认） -->
+                                        <hx:Viewport3DX.InputBindings>
+                                            <MouseBinding Command="hx:ViewportCommands.Rotate" Gesture="LeftClick"/>
+                                            <MouseBinding Command="hx:ViewportCommands.Pan" Gesture="MiddleClick"/>
+                                        </hx:Viewport3DX.InputBindings>
                                         <hx:Viewport3DX.Camera>
                                             <hx:PerspectiveCamera Position="0.5 0.5 2.2" LookDirection="0 0 -1"
                                                                   UpDirection="0 1 0" FieldOfView="60"/>
                                         </hx:Viewport3DX.Camera>
                                         <hx:PointGeometryModel3D x:Name="CloudModel" Size="2,2" Color="Cyan"/>
                                     </hx:Viewport3DX>
+                                    <!-- 左下角细线 XYZ 坐标轴，随相机旋转；AxisThickness 调线宽 -->
+                                    <views:AxisGizmo Width="110" Height="110" Margin="6"
+                                                     HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                                     Camera="{Binding Camera, ElementName=CloudViewport}"
+                                                     AxisThickness="1.2" LabelFontSize="15"/>
                                     <TextBlock Text="无点云输出" Foreground="#707070" FontSize="13"
                                                HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <TextBlock.Style>
