@@ -20,9 +20,7 @@ src/
   Sz3D.Plugins.Robots         # 机器人接口插件（Modbus TCP / ABB / KUKA）
   Sz3D.Backend.AiService      # ONNX 推理插件
   Sz3D.Presentation.WPF       # WPF 主程序（UI / ViewModel / Theme）
-tests/
-  Sz3D.Core.Infrastructure.Tests
-  Sz3D.Core.Operators.Tests
+protos/                       # gRPC 接口定义
 ```
 
 ## 快速开始
@@ -30,5 +28,4 @@ tests/
 ```powershell
 dotnet restore Sz3D.sln
 dotnet build   Sz3D.sln
-dotnet test    Sz3D.sln
 ```

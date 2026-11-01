@@ -1,7 +1,0 @@
-{
-  "task_id": "task-cpp-operator-sdk",
-  "task_description": "Add a dedicated Sz3D.Native C++ operator SDK (header-only) + example CMake operator DLL (4 operators) + C ABI v1 (JSON self-description + C-struct data plane), a C# bridge plugin Sz3D.Plugins.Native, a unified ParameterDescriptor/INodeParameterSource model so the WPF property panel renders both C# [NodeParameter] and C++ self-described parameters through the same type-driven DataTemplates (no regression for C# operators), graceful MSBuild/CMake integration, .sz3d parameter persistence, xUnit/CTest tests, and a Chinese developer guide. Plan: d:/kiro/Sz3D/.agents/tasks/cpp-operator-sdk/plan.md; design: d:/kiro/Sz3D/.agents/tasks/cpp-operator-sdk/design.md (v4, APPROVED).",
-  "status": "completed",
-  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003", "FEAT-004", "FEAT-005"],
-  "blocked_reason": null
-}
