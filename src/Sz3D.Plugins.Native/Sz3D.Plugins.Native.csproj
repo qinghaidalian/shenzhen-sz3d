@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- C++ 算子构建开关与路径（D12 属性表）；必须先于 targets 导入 -->
+  <Import Project="build\Sz3D.Native.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sz3D.Core.Infrastructure\Sz3D.Core.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenCvSharp4" Version="4.10.0.20241108" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.10.0.20241108" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- 与现有插件相同：让 OpenCvSharp 托管程序集与原生 DLL 随本插件输出一并复制 -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Sz3D.Plugins.Native.Tests" />
+  </ItemGroup>
+
+  <!-- CMake 构建（BeforeBuild）与原生 DLL 复制到 plugins\native\（AssignTargetPaths 之前） -->
+  <Import Project="build\Sz3D.Native.targets" />
+
+</Project>

@@ -1,11 +1,11 @@
 using System.Collections.ObjectModel;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using Sz3D.Core.Infrastructure.Contracts;
 using Sz3D.Core.Infrastructure.Graph;
 using Sz3D.Core.Infrastructure.Models;
+using Sz3D.Core.Infrastructure.Parameters;
 using Sz3D.Presentation.WPF.Commands;
 using Sz3D.Presentation.WPF.Services;
 
@@ -192,6 +192,31 @@ public sealed class NodeEditorViewModel : ViewModelBase
         _parameterLog = log;
     }
 
+    // 文件路径参数浏览按钮用的对话框服务，由 MainViewModel 注入。
+    private IFileDialogService? _dialogs;
+
+    /// <summary>注入文件对话框服务，供文件路径参数的浏览按钮使用（之后创建的节点生效）。</summary>
+    /// <param name="dialogs">文件对话框服务实现。</param>
+    public void AttachFileDialogService(IFileDialogService dialogs)
+    {
+        ArgumentNullException.ThrowIfNull(dialogs);
+        _dialogs = dialogs;
+    }
+
+    /// <summary>释放节点实例持有的资源（原生节点实现 <see cref="IDisposable"/>；现有 C# 节点不实现）。</summary>
+    private void DisposeInstance(NodeViewModel vm)
+    {
+        if (vm.Model.Instance is not IDisposable disposable) return;
+        try
+        {
+            disposable.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _parameterLog?.Invoke("warning", $"节点「{vm.Model.DisplayName}」释放资源失败：{ex.Message}");
+        }
+    }
+
     public NodeEditorViewModel()
     {
         // Nodify 在拖出连接点时已通过 OneWayToSource 回写 PendingConnection.Source
@@ -292,10 +317,17 @@ public sealed class NodeEditorViewModel : ViewModelBase
         foreach (var p in node.Instance!.OutputPorts)
             vm.Output.Add(new ConnectorViewModel(p.Name, PortDirection.Output, vm));
 
-        // 反射出 [NodeParameter] 属性，供属性面板编辑
-        foreach (var prop in node.Instance.GetType().GetProperties()
-                     .Where(p => p.GetCustomAttribute<NodeParameterAttribute>() is not null))
-            vm.Parameters.Add(new ParameterViewModel(node.Instance, prop, _parameterLog));
+        // 统一参数源：C# 节点经 [NodeParameter] 反射适配，原生节点自描述
+        var source = NodeParameterSources.For(node.Instance);
+        string? previousGroup = null;
+        foreach (var d in source.Descriptors)
+        {
+            var pvm = new ParameterViewModel(source, d, _parameterLog, _dialogs);
+            // 分组标题只出现在每组第一项上：Group 非空且与上一项不同（序数比较）
+            pvm.ShowGroupHeader = !string.IsNullOrEmpty(d.Group) && !string.Equals(d.Group, previousGroup, StringComparison.Ordinal);
+            previousGroup = d.Group;
+            vm.Parameters.Add(pvm);
+        }
 
         Nodes.Add(vm);
         // Nodes 仍是节点的权威集合（供执行/连线逻辑使用）；Items 是渲染用的异构集合。
@@ -403,6 +435,7 @@ public sealed class NodeEditorViewModel : ViewModelBase
         _graph.RemoveNode(vm.Model.Id);
         Nodes.Remove(vm);
         Items.Remove(vm);
+        DisposeInstance(vm);
         foreach (var c in Connections
                      .Where(c => ReferenceEquals(c.Output.Node, vm) || ReferenceEquals(c.Input.Node, vm))
                      .ToList())
@@ -561,12 +594,15 @@ public sealed class NodeEditorViewModel : ViewModelBase
         foreach (var g in Groups.ToList())
             _graph.RemoveGroup(g.Model.Id);
 
+        var removed = Nodes.ToList();
         Nodes.Clear();
         Groups.Clear();
         Items.Clear();
         Connections.Clear();
         _membership.Clear();
         _dragMembers.Clear();
+        foreach (var vm in removed)
+            DisposeInstance(vm);
 
         ImageOutput = null;
         CloudOutput = null;

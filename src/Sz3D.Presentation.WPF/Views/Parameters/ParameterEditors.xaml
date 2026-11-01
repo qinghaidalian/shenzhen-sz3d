@@ -1,0 +1,146 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="clr-namespace:Sz3D.Presentation.WPF.ViewModels"
+                    xmlns:params="clr-namespace:Sz3D.Presentation.WPF.Views.Parameters">
+
+    <!-- 属性面板参数编辑模板：C# [NodeParameter] 与 C++ 自描述参数共用。
+         声明顺序固定：分组标题样式 → 5 个模板 → 选择器（StaticResource 只能向前查找）。 -->
+
+    <!-- 分组标题：默认折叠，只有 ShowGroupHeader=True 的参数（每组第一项）显示 -->
+    <Style x:Key="ParameterGroupHeaderStyle" TargetType="TextBlock">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding ShowGroupHeader}" Value="True">
+                <Setter Property="Visibility" Value="Visible"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- 文本框 -->
+    <DataTemplate x:Key="TextEditorTemplate" DataType="{x:Type vm:ParameterViewModel}">
+        <StackPanel>
+            <TextBlock Text="{Binding Group}" Style="{StaticResource ParameterGroupHeaderStyle}"
+                       Foreground="{DynamicResource MutedForeground}" Margin="0 6 0 2"/>
+            <Grid Margin="0 3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" MinWidth="70"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Label}" ToolTip="{Binding ToolTip}" VerticalAlignment="Center"
+                           Foreground="{DynamicResource PrimaryForeground}"
+                           Margin="0 0 8 0" TextTrimming="CharacterEllipsis"/>
+                <TextBox Grid.Column="1" Text="{Binding Text}"
+                         VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                         AutomationProperties.Name="{Binding Label}"/>
+            </Grid>
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- 复选框 -->
+    <DataTemplate x:Key="BoolEditorTemplate" DataType="{x:Type vm:ParameterViewModel}">
+        <StackPanel>
+            <TextBlock Text="{Binding Group}" Style="{StaticResource ParameterGroupHeaderStyle}"
+                       Foreground="{DynamicResource MutedForeground}" Margin="0 6 0 2"/>
+            <Grid Margin="0 3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" MinWidth="70"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Label}" ToolTip="{Binding ToolTip}" VerticalAlignment="Center"
+                           Foreground="{DynamicResource PrimaryForeground}"
+                           Margin="0 0 8 0" TextTrimming="CharacterEllipsis"/>
+                <CheckBox Grid.Column="1" IsChecked="{Binding BoolValue}"
+                          VerticalAlignment="Center" HorizontalAlignment="Right"
+                          Foreground="{DynamicResource PrimaryForeground}"
+                          AutomationProperties.Name="{Binding Label}">
+                    <CheckBox.Style>
+                        <Style TargetType="CheckBox"/>
+                    </CheckBox.Style>
+                </CheckBox>
+            </Grid>
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- 文本框 + 滑条（数值且有范围）。Slider 特性书写顺序固定：Minimum、Maximum 先于 Value；
+         不启用 IsSnapToTickEnabled，量化由 NumericValue setter 完成 -->
+    <DataTemplate x:Key="NumericRangeEditorTemplate" DataType="{x:Type vm:ParameterViewModel}">
+        <StackPanel>
+            <TextBlock Text="{Binding Group}" Style="{StaticResource ParameterGroupHeaderStyle}"
+                       Foreground="{DynamicResource MutedForeground}" Margin="0 6 0 2"/>
+            <Grid Margin="0 3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" MinWidth="70"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Label}" ToolTip="{Binding ToolTip}" VerticalAlignment="Center"
+                           Foreground="{DynamicResource PrimaryForeground}"
+                           Margin="0 0 8 0" TextTrimming="CharacterEllipsis"/>
+                <StackPanel Grid.Column="1">
+                    <TextBox Text="{Binding Text}"
+                             VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                             AutomationProperties.Name="{Binding Label}"/>
+                    <Slider Minimum="{Binding Minimum, Mode=OneTime}"
+                            Maximum="{Binding Maximum, Mode=OneTime}"
+                            SmallChange="{Binding Step, Mode=OneTime, TargetNullValue=1}"
+                            TickFrequency="{Binding Step, Mode=OneTime, TargetNullValue=1}"
+                            Value="{Binding NumericValue, Mode=TwoWay}"
+                            Foreground="{DynamicResource PrimaryForeground}"
+                            AutomationProperties.Name="{Binding Label}"/>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- 下拉框（枚举） -->
+    <DataTemplate x:Key="EnumEditorTemplate" DataType="{x:Type vm:ParameterViewModel}">
+        <StackPanel>
+            <TextBlock Text="{Binding Group}" Style="{StaticResource ParameterGroupHeaderStyle}"
+                       Foreground="{DynamicResource MutedForeground}" Margin="0 6 0 2"/>
+            <Grid Margin="0 3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" MinWidth="70"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Label}" ToolTip="{Binding ToolTip}" VerticalAlignment="Center"
+                           Foreground="{DynamicResource PrimaryForeground}"
+                           Margin="0 0 8 0" TextTrimming="CharacterEllipsis"/>
+                <ComboBox Grid.Column="1" ItemsSource="{Binding Options}" SelectedItem="{Binding SelectedOption}"
+                          VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="{Binding Label}"/>
+            </Grid>
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- 文本框 + 浏览按钮（文件路径） -->
+    <DataTemplate x:Key="FilePathEditorTemplate" DataType="{x:Type vm:ParameterViewModel}">
+        <StackPanel>
+            <TextBlock Text="{Binding Group}" Style="{StaticResource ParameterGroupHeaderStyle}"
+                       Foreground="{DynamicResource MutedForeground}" Margin="0 6 0 2"/>
+            <Grid Margin="0 3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" MinWidth="70"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Label}" ToolTip="{Binding ToolTip}" VerticalAlignment="Center"
+                           Foreground="{DynamicResource PrimaryForeground}"
+                           Margin="0 0 8 0" TextTrimming="CharacterEllipsis"/>
+                <DockPanel Grid.Column="1">
+                    <Button DockPanel.Dock="Right" Content="…" Width="24" Margin="4 0 0 0"
+                            Command="{Binding BrowseCommand}" ToolTip="浏览"
+                            AutomationProperties.Name="浏览文件"/>
+                    <TextBox Text="{Binding Text}"
+                             VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                             AutomationProperties.Name="{Binding Label}"/>
+                </DockPanel>
+            </Grid>
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- 按 ParameterViewModel.EditorKind 选模板 -->
+    <params:ParameterEditorTemplateSelector x:Key="ParameterEditorSelector"
+                                            TextTemplate="{StaticResource TextEditorTemplate}"
+                                            BoolTemplate="{StaticResource BoolEditorTemplate}"
+                                            NumericRangeTemplate="{StaticResource NumericRangeEditorTemplate}"
+                                            EnumTemplate="{StaticResource EnumEditorTemplate}"
+                                            FilePathTemplate="{StaticResource FilePathEditorTemplate}"/>
+</ResourceDictionary>

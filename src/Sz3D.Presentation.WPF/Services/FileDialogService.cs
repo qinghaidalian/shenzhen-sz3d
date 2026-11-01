@@ -1,3 +1,4 @@
+using System.IO;
 using Microsoft.Win32;
 
 namespace Sz3D.Presentation.WPF.Services;
@@ -39,5 +40,35 @@ public sealed class FileDialogService : IFileDialogService
             FileName         = suggestedFileName,
         };
         return dlg.ShowDialog() == true ? dlg.FileName : null;
+    }
+
+    /// <inheritdoc/>
+    public string? OpenFile(string title, string filter, string? initialPath)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title            = title,
+            Filter           = filter,
+            InitialDirectory = ResolveInitialDirectory(initialPath),
+            CheckFileExists  = true,
+        };
+        return dlg.ShowDialog() == true ? dlg.FileName : null;
+    }
+
+    /// <summary>当前路径所在目录存在时用它作起始目录，否则回退到 <see cref="DefaultDirectory"/>。</summary>
+    private static string ResolveInitialDirectory(string? initialPath)
+    {
+        if (string.IsNullOrWhiteSpace(initialPath)) return DefaultDirectory;
+        try
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(initialPath));
+            return !string.IsNullOrEmpty(dir) && Directory.Exists(dir) ? dir : DefaultDirectory;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException
+                                       or System.Security.SecurityException)
+        {
+            // 参数里存的路径格式非法：不是错误，只是没有可用的起始目录，回退缺省目录。
+            return DefaultDirectory;
+        }
     }
 }

@@ -15,6 +15,7 @@ using Sz3D.Core.Infrastructure.Execution;
 using Sz3D.Core.Infrastructure.Models;
 using Sz3D.Presentation.WPF.Services;
 using Sz3D.Presentation.WPF.ViewModels;
+using Sz3D.Presentation.WPF.Views.Parameters;
 
 namespace Sz3D.Presentation.WPF;
 
@@ -75,6 +76,13 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = _viewModel;
+
+        // 属性面板参数列表改用统一参数编辑模板（C# 与 C++ 参数同一套编辑器），不改 MainWindow.xaml。
+        // 面板内容在 XAML 解析时已挂上；万一为 null，回退为从窗口根开始查找。
+        var parameterSelector = (DataTemplateSelector)FindResource("ParameterEditorSelector");
+        if (!ParameterPanelTemplateBinder.Apply(
+                FindAnchorable(IdProps)?.Content as DependencyObject ?? this, parameterSelector))
+            _viewModel.AppendRenderLog("warning", "属性面板参数编辑模板未能应用，已回退为旧模板");
 
         // SharpDX 渲染初始化：在 InitializeComponent 之后、Loaded/LoadLayout 摘挂之前创建
         // EffectsManager 并赋给 Viewport3DX，几何体挂到点模型。EffectsManager 长期持有、仅 Closing Dispose。

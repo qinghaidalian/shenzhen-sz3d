@@ -75,6 +75,12 @@ public sealed class MainViewModel : ViewModelBase
 
     private readonly IFileDialogService _dialogs;
 
+    /// <summary>图运行中提示（重入、新建、打开工程被拒绝时显示在状态栏）。</summary>
+    private const string RunningBusyText = "正在运行，请等待本次运行结束";
+
+    // 是否有一次图运行正在进行；仅在 UI 线程读写，无需同步。
+    private bool _isRunning;
+
     private readonly LiveCaptureService _liveCapture;
 
     private readonly LivePointCloudService _livePointCloud;
@@ -110,6 +116,11 @@ public sealed class MainViewModel : ViewModelBase
         Editor.AttachLivePointCloudSink(_livePointCloud);
 
         Editor.AttachParameterLog((level, msg) => Logs.Add(new LogEntry(Now(), "rvs_kernel", level, msg)));
+        Editor.AttachFileDialogService(_dialogs);
+
+        // 算子目录扫描期间的诊断（插件加载失败、动态算子提供者错误、TypeId 重复等）
+        foreach (var diagnostic in NodeLibrary.Diagnostics)
+            Logs.Add(new LogEntry(Now(), "rvs_kernel", diagnostic.Level, diagnostic.Message));
 
         NewCommand     = new RelayCommand<object>(_ => NewProject());
         LoadCommand    = new RelayCommand<object>(_ => LoadProject());
@@ -160,6 +171,7 @@ public sealed class MainViewModel : ViewModelBase
     /// <summary>新建空白项目：清空画布并复位当前文件路径。</summary>
     private void NewProject()
     {
+        if (_isRunning) { StatusText = RunningBusyText; return; }
         _liveCapture.StopAll();
         _livePointCloud.StopAll();
         Editor.Clear();
@@ -214,6 +226,7 @@ public sealed class MainViewModel : ViewModelBase
     /// <summary>加载项目：弹出对话框选文件后反序列化并重建画布。</summary>
     private void LoadProject()
     {
+        if (_isRunning) { StatusText = RunningBusyText; return; }
         _liveCapture.StopAll();
         _livePointCloud.StopAll();
         var path = _dialogs.OpenProjectFile();
@@ -233,17 +246,29 @@ public sealed class MainViewModel : ViewModelBase
         }
     }
 
-    private async Task RunGraphAsync()
+    /// <summary>
+    /// 运行整张算子图。已有运行进行中时不重入（异步节点让 UI 在执行期间可交互），只提示等待。
+    /// </summary>
+    internal async Task RunGraphAsync()
     {
-        StatusText = "运行中";
+        if (_isRunning) { StatusText = RunningBusyText; return; }
+        _isRunning = true;
         try
         {
-            await Editor.ExecuteAsync((level, msg) =>
-                Logs.Add(new LogEntry(Now(), "rvs_kernel", level, msg)));
+            StatusText = "运行中";
+            try
+            {
+                await Editor.ExecuteAsync((level, msg) =>
+                    Logs.Add(new LogEntry(Now(), "rvs_kernel", level, msg)));
+            }
+            catch (Exception ex)
+            {
+                Logs.Add(new LogEntry(Now(), "rvs_kernel", "error", ex.Message));
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            Logs.Add(new LogEntry(Now(), "rvs_kernel", "error", ex.Message));
+            _isRunning = false;
         }
         // 单一数据源：2D 采集或 3D 点云流任一进行中则显示「实时采集中」，否则「已停止」。
         UpdateLiveStatus();

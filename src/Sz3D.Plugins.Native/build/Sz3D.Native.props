@@ -1,0 +1,45 @@
+<Project>
+  <!--
+    C++ 算子（CMake）构建的路径与开关。由桥接 csproj 与 Sz3D.Plugins.Native.Tests 共同导入；
+    所有属性都可以通过 /p: 覆盖。目标只在 Sz3D.Native.targets 中（仅桥接 csproj 导入）。
+  -->
+  <PropertyGroup>
+    <Sz3DRepoRoot Condition="'$(Sz3DRepoRoot)' == ''">$([MSBuild]::NormalizeDirectory($(MSBuildThisFileDirectory)../../../))</Sz3DRepoRoot>
+    <Sz3DNativeSourceDir Condition="'$(Sz3DNativeSourceDir)' == ''">$(Sz3DRepoRoot)src\Sz3D.Native.Algorithms\</Sz3DNativeSourceDir>
+    <Sz3DNativeBuildDir Condition="'$(Sz3DNativeBuildDir)' == ''">$(Sz3DRepoRoot)artifacts\native\build\</Sz3DNativeBuildDir>
+    <Sz3DNativeBinRoot Condition="'$(Sz3DNativeBinRoot)' == ''">$(Sz3DRepoRoot)artifacts\native\bin\</Sz3DNativeBinRoot>
+    <Sz3DNativeConfig Condition="'$(Sz3DNativeConfig)' == '' And '$(Configuration)' == 'Debug'">Debug</Sz3DNativeConfig>
+    <Sz3DNativeConfig Condition="'$(Sz3DNativeConfig)' == ''">Release</Sz3DNativeConfig>
+    <Sz3DNativeBinDir Condition="'$(Sz3DNativeBinDir)' == ''">$(Sz3DNativeBinRoot)$(Sz3DNativeConfig)\</Sz3DNativeBinDir>
+    <Sz3DCMakeExe Condition="'$(Sz3DCMakeExe)' == '' And Exists('$(ProgramFiles)\CMake\bin\cmake.exe')">$(ProgramFiles)\CMake\bin\cmake.exe</Sz3DCMakeExe>
+    <Sz3DCMakeExe Condition="'$(Sz3DCMakeExe)' == ''">cmake</Sz3DCMakeExe>
+    <Sz3DSkipNativeBuild Condition="'$(Sz3DSkipNativeBuild)' == ''">false</Sz3DSkipNativeBuild>
+    <Sz3DNativeBuildErrorsAsWarnings Condition="'$(Sz3DNativeBuildErrorsAsWarnings)' == ''">false</Sz3DNativeBuildErrorsAsWarnings>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!--
+      规范化为字面量 true / false（MSBuild 条件比较不区分大小写），供 Exec 的布尔参数
+      IgnoreStandardErrorWarningFormat 使用。/p: 传入的全局属性不能在项目内改写，所以写到私有属性。
+    -->
+    <_Sz3DNativeBuildErrorsAsWarnings>false</_Sz3DNativeBuildErrorsAsWarnings>
+    <_Sz3DNativeBuildErrorsAsWarnings Condition="'$(Sz3DNativeBuildErrorsAsWarnings)' == 'true'">true</_Sz3DNativeBuildErrorsAsWarnings>
+
+    <!-- 最终生成器：显式属性优先，其次环境变量 CMAKE_GENERATOR；都为空时由 CMake 选择本机 VS 生成器 -->
+    <_Sz3DFinalGenerator>$(Sz3DCMakeGenerator)</_Sz3DFinalGenerator>
+    <_Sz3DFinalGenerator Condition="'$(_Sz3DFinalGenerator)' == ''">$(CMAKE_GENERATOR)</_Sz3DFinalGenerator>
+
+    <_Sz3DIsMultiConfig>false</_Sz3DIsMultiConfig>
+    <_Sz3DIsMultiConfig Condition="'$(_Sz3DFinalGenerator)' == '' Or $(_Sz3DFinalGenerator.StartsWith('Visual Studio'))">true</_Sz3DIsMultiConfig>
+
+    <!-- 单配置生成器（Ninja 等）每个配置使用独立的构建树与 stamp -->
+    <_Sz3DEffectiveBuildDir>$(Sz3DNativeBuildDir)</_Sz3DEffectiveBuildDir>
+    <_Sz3DEffectiveBuildDir Condition="'$(_Sz3DIsMultiConfig)' != 'true'">$(Sz3DNativeBuildDir)$(Sz3DNativeConfig)\</_Sz3DEffectiveBuildDir>
+
+    <!-- -A x64 只对 VS 生成器有效；非 VS 生成器的位数由编译器环境决定，CMakeLists 会拒绝非 x64 -->
+    <_Sz3DGeneratorArgs></_Sz3DGeneratorArgs>
+    <_Sz3DGeneratorArgs Condition="'$(Sz3DCMakeGenerator)' != ''">-G "$(Sz3DCMakeGenerator)"</_Sz3DGeneratorArgs>
+    <_Sz3DGeneratorArgs Condition="'$(_Sz3DIsMultiConfig)' == 'true'">$(_Sz3DGeneratorArgs) -A x64</_Sz3DGeneratorArgs>
+    <_Sz3DGeneratorArgs Condition="'$(_Sz3DIsMultiConfig)' != 'true'">$(_Sz3DGeneratorArgs) -DCMAKE_BUILD_TYPE=$(Sz3DNativeConfig)</_Sz3DGeneratorArgs>
+  </PropertyGroup>
+</Project>

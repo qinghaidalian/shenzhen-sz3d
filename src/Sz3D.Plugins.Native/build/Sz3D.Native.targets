@@ -1,0 +1,91 @@
+<Project>
+  <!--
+    目标 1：Sz3DBuildNative —— 在桥接项目真正 Build 时调用 CMake 配置并构建 C++ 算子。
+    挂在 BeforeBuild（而非 AssignTargetPaths），避免引用方调用 GetCopyToOutputDirectoryItems 时重复触发 CMake。
+    所有 Exec 都 IgnoreExitCode；是否解析子进程输出中的规范格式错误行由 IgnoreStandardErrorWarningFormat 控制，
+    这样 CMake 缺失 / 配置失败只产生警告，构建失败按 Sz3DNativeBuildErrorsAsWarnings 决定警告或错误。
+  -->
+  <Target Name="Sz3DBuildNative"
+          BeforeTargets="BeforeBuild"
+          Condition="'$(Sz3DSkipNativeBuild)' != 'true' And '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_Sz3DCMakeProbeExit>-1</_Sz3DCMakeProbeExit>
+      <_Sz3DConfigureExit>0</_Sz3DConfigureExit>
+      <_Sz3DBuildExit>0</_Sz3DBuildExit>
+      <_Sz3DStampFile>$(_Sz3DEffectiveBuildDir)sz3d-configured.stamp</_Sz3DStampFile>
+      <!-- 引号内的目录去掉末尾反斜杠，避免 \" 被解析为转义引号；输出根目录用正斜杠交给 CMake -->
+      <_Sz3DConfigureCommand>"$(Sz3DCMakeExe)" -S "$(Sz3DNativeSourceDir.TrimEnd('\'))" -B "$(_Sz3DEffectiveBuildDir.TrimEnd('\'))" $(_Sz3DGeneratorArgs) -DSZ3D_OUTPUT_ROOT="$(Sz3DNativeBinRoot.TrimEnd('\').Replace('\', '/'))"</_Sz3DConfigureCommand>
+    </PropertyGroup>
+
+    <!-- 探测：不解析规范格式；失败只走 SZ3D001 -->
+    <Exec Command="&quot;$(Sz3DCMakeExe)&quot; --version"
+          IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true"
+          EchoOff="true"
+          StandardOutputImportance="low"
+          StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_Sz3DCMakeProbeExit" />
+    </Exec>
+    <Warning Code="SZ3D001"
+             Text="未找到 CMake（$(Sz3DCMakeExe)），已跳过 C++ 算子构建；应用仍可运行，但不含 C++ 算子。"
+             Condition="'$(_Sz3DCMakeProbeExit)' != '0'" />
+
+    <!-- 配置：不解析规范格式（编译器探测失败时 CMake 会回显 error MSB8020 等行）；失败只走 SZ3D002 -->
+    <Exec Command="$(_Sz3DConfigureCommand)"
+          IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="high"
+          Condition="'$(_Sz3DCMakeProbeExit)' == '0' And !Exists('$(_Sz3DStampFile)')">
+      <Output TaskParameter="ExitCode" PropertyName="_Sz3DConfigureExit" />
+    </Exec>
+    <Warning Code="SZ3D002"
+             Text="CMake 配置失败（可能未安装 MSVC C++ 工具集），已跳过 C++ 算子构建。"
+             Condition="'$(_Sz3DConfigureExit)' != '0'" />
+    <!-- 配置失败时清理残留缓存，否则补装工具集后 CMake 会沿用失败时缓存的编译器探测结果 -->
+    <Delete Files="$(_Sz3DEffectiveBuildDir)CMakeCache.txt" Condition="'$(_Sz3DConfigureExit)' != '0'" ContinueOnError="true" />
+    <RemoveDir Directories="$(_Sz3DEffectiveBuildDir)CMakeFiles" Condition="'$(_Sz3DConfigureExit)' != '0'" ContinueOnError="true" />
+    <Touch Files="$(_Sz3DStampFile)" AlwaysCreate="true"
+           Condition="'$(_Sz3DCMakeProbeExit)' == '0' And '$(_Sz3DConfigureExit)' == '0' And !Exists('$(_Sz3DStampFile)')" />
+
+    <!--
+      构建：仅在“错误即失败”模式下解析规范格式，让 MSVC 错误在 IDE 中可点击定位。
+      ContinueOnError=ErrorAndContinue 保留这些错误的级别，同时让目标继续执行到 SZ3D003。
+    -->
+    <Exec Command="&quot;$(Sz3DCMakeExe)&quot; --build &quot;$(_Sz3DEffectiveBuildDir.TrimEnd('\'))&quot; --config $(Sz3DNativeConfig) --parallel"
+          IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="$(_Sz3DNativeBuildErrorsAsWarnings)"
+          ContinueOnError="ErrorAndContinue"
+          StandardOutputImportance="high"
+          Condition="'$(_Sz3DCMakeProbeExit)' == '0' And '$(_Sz3DConfigureExit)' == '0'">
+      <Output TaskParameter="ExitCode" PropertyName="_Sz3DBuildExit" />
+    </Exec>
+    <Warning Code="SZ3D003"
+             Text="C++ 算子构建失败，详见上方 CMake/MSVC 输出。"
+             Condition="'$(_Sz3DBuildExit)' != '0' And '$(_Sz3DNativeBuildErrorsAsWarnings)' == 'true'" />
+    <Error Code="SZ3D003"
+           Text="C++ 算子构建失败，详见上方 CMake/MSVC 输出。"
+           Condition="'$(_Sz3DBuildExit)' != '0' And '$(_Sz3DNativeBuildErrorsAsWarnings)' != 'true'" />
+  </Target>
+
+  <!--
+    目标 2：Sz3DIncludeNativeBinaries —— 总是执行（包括跳过构建时），不调用 CMake，只拾取已有产物。
+    None 项经 GetCopyToOutputDirectoryItems 传给引用方，WPF 主程序输出目录与发布目录因此得到 plugins\native\。
+  -->
+  <!--
+    通配拾取 bin 目录下所有 Sz3D.Native.*.dll（新增算子库无需再改本文件），
+    排除只供测试使用的 Sz3D.Native.TestOperators；Debug 配置下同时带上同名 .pdb。
+  -->
+  <Target Name="Sz3DIncludeNativeBinaries" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_Sz3DNativeDll Include="$(Sz3DNativeBinDir)Sz3D.Native.*.dll"
+                      Exclude="$(Sz3DNativeBinDir)Sz3D.Native.TestOperators.dll" />
+      <_Sz3DNativePdb Include="$(Sz3DNativeBinDir)Sz3D.Native.*.pdb"
+                      Exclude="$(Sz3DNativeBinDir)Sz3D.Native.TestOperators.pdb"
+                      Condition="'$(Sz3DNativeConfig)' == 'Debug'" />
+      <None Include="@(_Sz3DNativeDll);@(_Sz3DNativePdb)"
+            Link="plugins\native\%(Filename)%(Extension)"
+            CopyToOutputDirectory="PreserveNewest"
+            CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>

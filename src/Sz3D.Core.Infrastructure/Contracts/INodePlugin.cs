@@ -45,5 +45,34 @@ public interface INodePlugin
 }
 
 /// <summary>标记节点属性面板可编辑的参数字段。</summary>
+/// <remarks>所有命名属性均为可选；无参用法 <c>[NodeParameter]</c> 语义不变。</remarks>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class NodeParameterAttribute : Attribute { }
+public sealed class NodeParameterAttribute : Attribute
+{
+    /// <summary>面板标签；null 时使用属性名。</summary>
+    public string? DisplayName { get; set; }
+
+    /// <summary>参数说明，显示为提示。</summary>
+    public string? Description { get; set; }
+
+    /// <summary>分组名；null 表示不分组。</summary>
+    public string? Group { get; set; }
+
+    /// <summary>单位文本，显示在标签后。</summary>
+    public string? Unit { get; set; }
+
+    /// <summary>最小值；<see cref="double.NaN"/> 表示未设置（特性参数不能是可空类型）。</summary>
+    public double Minimum { get; set; } = double.NaN;
+
+    /// <summary>最大值；<see cref="double.NaN"/> 表示未设置。</summary>
+    public double Maximum { get; set; } = double.NaN;
+
+    /// <summary>步长；<see cref="double.NaN"/> 表示未设置。</summary>
+    public double Step { get; set; } = double.NaN;
+
+    /// <summary>为 true 时 string 参数作为文件路径编辑（带浏览按钮）。</summary>
+    public bool IsFilePath { get; set; }
+
+    /// <summary>文件过滤器（WPF 过滤器语法），仅 <see cref="IsFilePath"/> 为 true 时有效。</summary>
+    public string? FileFilter { get; set; }
+}

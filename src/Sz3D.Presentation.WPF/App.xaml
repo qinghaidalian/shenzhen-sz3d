@@ -7,6 +7,8 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Themes/Dark.xaml"/>
+                <!-- 属性面板参数编辑模板（必须在 Dark.xaml 之后：ThemeManager 替换的是索引 0） -->
+                <ResourceDictionary Source="Views/Parameters/ParameterEditors.xaml"/>
             </ResourceDictionary.MergedDictionaries>
 
             <!-- Nodify 默认连接点样式：先以键捕获，供编辑器内隐式样式 BasedOn，避免自引用 -->

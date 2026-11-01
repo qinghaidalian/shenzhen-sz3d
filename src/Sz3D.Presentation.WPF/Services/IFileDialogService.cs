@@ -18,4 +18,13 @@ public interface IFileDialogService
     /// <param name="suggestedFileName">建议的默认文件名（含扩展名）。</param>
     /// <returns>用户确认的完整路径；取消时返回 <c>null</c>。</returns>
     string? SaveProjectFileAs(string suggestedFileName);
+
+    /// <summary>
+    /// 弹出「打开」对话框，让用户为文件路径参数选择一个已存在的文件。
+    /// </summary>
+    /// <param name="title">对话框标题。</param>
+    /// <param name="filter">文件过滤器（WPF 过滤器语法，如 <c>所有文件 (*.*)|*.*</c>）。</param>
+    /// <param name="initialPath">当前路径；其所在目录存在时作为起始目录，可为 <c>null</c>。</param>
+    /// <returns>选中文件的完整路径；用户取消时返回 <c>null</c>。</returns>
+    string? OpenFile(string title, string filter, string? initialPath);
 }

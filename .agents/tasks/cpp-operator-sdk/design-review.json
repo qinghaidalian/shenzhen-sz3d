@@ -1,0 +1,22 @@
+{
+  "round": 4,
+  "verdict": "APPROVED",
+  "findings": [
+    {
+      "severity": "NIT",
+      "title": "TcpCameraNode 已在线程池线程上调用 ctx.SetOutput，设计没有说明",
+      "detail": "D6/D10.2 认为 UiContext 的 store 只能在 UI 线程访问，但 TcpCameraNode.cs L64–L70 在 ConfigureAwait(false) 之后于线程池线程调用 ctx.SetOutput。建议在 R5 注明这是既有问题、本次不修，_isRunning 防护可以避免并发访问。"
+    },
+    {
+      "severity": "NIT",
+      "title": "D10.2 的裸 catch { ...; throw; } 应在代码注释中写明不记日志的理由",
+      "detail": "建议实现为 catch (Exception) { /* 只清理同名输入残留；日志由 NodeEditorViewModel 统一记录 */ ...; throw; }，以满足编码规范对 catch 的要求。"
+    },
+    {
+      "severity": "NIT",
+      "title": "count == 0 时输出点云的构造方式未写明",
+      "detail": "在 D10.3 的点云规则中补一句：count == 0 时直接构造 X/Y/Z 为空数组、R/G/B/NX/NY/NZ 为 null 的 PointCloud，不读取任何指针。"
+    }
+  ],
+  "reviewDoc": "d:/kiro/Sz3D/.agents/tasks/cpp-operator-sdk/design-review.md"
+}

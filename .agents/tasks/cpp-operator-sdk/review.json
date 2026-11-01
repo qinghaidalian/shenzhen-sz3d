@@ -1,0 +1,11 @@
+{
+  "verdict": "APPROVED",
+  "findings": [
+    {"severity": "non-blocking", "label": "Manual UI acceptance outstanding", "detail": "Acceptance 5–11, 13 and NFR-5 accessibility only have VM/descriptor-level automated coverage; run the verification.md manual checklist in the running app before shipping."},
+    {"severity": "non-blocking", "label": "Hard-coded native DLL copy list", "detail": "Sz3D.Native.targets Sz3DIncludeNativeBinaries only copies Sz3D.Native.Algorithms.dll/.pdb; a new operator DLL silently never reaches plugins\\native\\. Use a wildcard over Sz3D.Native.*.dll (excluding testops) or warn. Documented in guide §2.3."},
+    {"severity": "non-blocking", "label": "Template binder keyed on binding-path string", "detail": "ParameterPanelTemplateBinder matches ItemsSource path 'Parameters' exactly; if MainWindow.xaml's binding changes, the panel falls back to the old template with only a render-log warning. Add a pointer comment or a real-window test."},
+    {"severity": "non-blocking", "label": "Existing C# operators don't use new metadata", "detail": "LoadImageNode.FilePath stays a text box and no existing C# parameter has a range/slider (per plan: operator sources untouched). Opting them in via IsFilePath/Minimum/Maximum is a follow-up."},
+    {"severity": "nit", "label": "Silent catch in ParameterViewModel.Decimals", "detail": "catch (OverflowException) { return 0; } neither logs nor rethrows; replace with a range check before the decimal cast or add a justifying comment."}
+  ],
+  "reviewDoc": "d:/kiro/Sz3D/.agents/tasks/cpp-operator-sdk/review.md"
+}

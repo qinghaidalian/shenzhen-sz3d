@@ -1,0 +1,18 @@
+diff --git a/src/Sz3D.Presentation.WPF/MainWindow.xaml b/src/Sz3D.Presentation.WPF/MainWindow.xaml
+index 5c24185..bc8d112 100644
+--- a/src/Sz3D.Presentation.WPF/MainWindow.xaml
++++ b/src/Sz3D.Presentation.WPF/MainWindow.xaml
+@@ -7,0 +8 @@
++        xmlns:views="clr-namespace:Sz3D.Presentation.WPF.Views"
+@@ -323,0 +325,5 @@
++                                        <!-- 左键拖拽旋转、中键拖拽平移（右键旋转/滚轮缩放沿用 Helix 默认） -->
++                                        <hx:Viewport3DX.InputBindings>
++                                            <MouseBinding Command="hx:ViewportCommands.Rotate" Gesture="LeftClick"/>
++                                            <MouseBinding Command="hx:ViewportCommands.Pan" Gesture="MiddleClick"/>
++                                        </hx:Viewport3DX.InputBindings>
+@@ -329,0 +336,5 @@
++                                    <!-- 左下角细线 XYZ 坐标轴，随相机旋转；AxisThickness 调线宽 -->
++                                    <views:AxisGizmo Width="110" Height="110" Margin="6"
++                                                     HorizontalAlignment="Left" VerticalAlignment="Bottom"
++                                                     Camera="{Binding Camera, ElementName=CloudViewport}"
++                                                     AxisThickness="1.2" LabelFontSize="15"/>
