@@ -297,6 +297,14 @@ public sealed class PercipioCameraNodeTests
         Assert.Empty(context.Outputs);
     }
 
+    [Fact]
+    public void TriggerParameterLayout_MatchesCamport4Sdk()
+    {
+        Assert.Equal(130, Marshal.SizeOf<TY_TRIGGER_PARAM_EX>());
+        Assert.Equal(0, Marshal.OffsetOf<TY_TRIGGER_PARAM_EX>(nameof(TY_TRIGGER_PARAM_EX.mode)).ToInt32());
+        Assert.Equal(2, Marshal.OffsetOf<TY_TRIGGER_PARAM_EX>(nameof(TY_TRIGGER_PARAM_EX.reserved)).ToInt32());
+    }
+
     private static PercipioFrame CreateDepthFrame(Action? onReleased = null)
     {
         var buffer = Marshal.AllocHGlobal(sizeof(ushort) * 2);
