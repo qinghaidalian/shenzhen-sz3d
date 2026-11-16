@@ -1,5 +1,8 @@
+using System.Runtime.InteropServices;
 using Sz3D.Core.Infrastructure.Common;
 using Sz3D.Core.Infrastructure.Contracts;
+using Sz3D.Core.Infrastructure.Models;
+using Sz3D.Plugins.Percipio.Native;
 using Sz3D.Plugins.Percipio.Nodes;
 
 namespace Sz3D.Plugins.Percipio.Tests;
@@ -29,8 +32,9 @@ public sealed class PercipioCameraNodeTests
     }
 
     [Fact]
-    public async Task TriggerNotConnected_ExecutesContinuousCaptureUntilStopped()
+    public async Task TriggerNotConnected_ExecutesContinuousCaptureUntilCanceled()
     {
+        using var cancellationSource = new CancellationTokenSource();
         var context = new FakeExecutionContext
         {
             GetInputException = new InvalidOperationException("Trigger is not connected.")
@@ -47,19 +51,20 @@ public sealed class PercipioCameraNodeTests
         node.FetchFrameOverride = (_, _) =>
         {
             fetchCalls++;
-            return Task.FromResult(fetchCalls <= 2
-                ? Result<PercipioFrame>.Ok(new PercipioFrame(default))
-                : Result<PercipioFrame>.Fail("test stop"));
+            if (fetchCalls == 2)
+                cancellationSource.Cancel();
+
+            return Task.FromResult(Result<PercipioFrame>.Ok(new PercipioFrame(default)));
         };
 
-        await node.ExecuteAsync(context, CancellationToken.None);
+        await node.ExecuteAsync(context, cancellationSource.Token);
         var captureTask = node.ContinuousCaptureTask;
         Assert.NotNull(captureTask);
         await captureTask!;
 
         Assert.Equal(1, connectCalls);
-        Assert.Equal(3, fetchCalls);
-        Assert.Contains(context.Errors, message => message.Contains("test stop", StringComparison.Ordinal));
+        Assert.Equal(2, fetchCalls);
+        Assert.Empty(context.Errors);
 
         node.Dispose();
     }
@@ -110,6 +115,131 @@ public sealed class PercipioCameraNodeTests
         node.Dispose();
     }
 
+    [Fact]
+    public async Task ContinuousCapture_RetriesTransientFrameFailure()
+    {
+        using var cancellationSource = new CancellationTokenSource();
+        var context = new FakeExecutionContext
+        {
+            GetInputException = new InvalidOperationException("Trigger is not connected.")
+        };
+        var node = new PercipioCameraNode
+        {
+            ConnectOverride = () => Result.Ok()
+        };
+        var fetchCalls = 0;
+        node.FetchFrameOverride = (_, _) =>
+        {
+            fetchCalls++;
+            if (fetchCalls == 1)
+                return Task.FromResult(Result<PercipioFrame>.Fail("temporary frame failure"));
+
+            cancellationSource.Cancel();
+            return Task.FromResult(Result<PercipioFrame>.Ok(new PercipioFrame(default)));
+        };
+
+        await node.ExecuteAsync(context, cancellationSource.Token);
+        await node.ContinuousCaptureTask!;
+
+        Assert.Equal(2, fetchCalls);
+        Assert.Contains(context.Errors, message => message.Contains("temporary frame failure", StringComparison.Ordinal));
+        node.Dispose();
+    }
+
+    [Fact]
+    public async Task TriggerNotConnected_PublishesMappedPointCloudAndEndsStreamWhenCanceled()
+    {
+        using var cancellationSource = new CancellationTokenSource();
+        var publisher = new FakePointCloudPublisher(cancellationSource);
+        var context = new FakeExecutionContext
+        {
+            GetInputException = new InvalidOperationException("Trigger is not connected."),
+            PointCloudSink = publisher
+        };
+        var pointCloud = new PointCloud
+        {
+            X = [1f, 2f],
+            Y = [3f, 4f],
+            Z = [5f, 6f]
+        };
+        var node = new PercipioCameraNode
+        {
+            EnableColor = false,
+            ConnectOverride = () => Result.Ok(),
+            CalibrationInfoOverride = new TY_CAMERA_CALIB_INFO()
+        };
+        node.FetchFrameOverride = (_, _) => Task.FromResult(
+            Result<PercipioFrame>.Ok(CreateDepthFrame()));
+        PercipioCameraNode.PointCloudMapperOverride = (_, width, height, _) =>
+        {
+            Assert.Equal(2, width);
+            Assert.Equal(1, height);
+            return pointCloud;
+        };
+
+        try
+        {
+            await node.ExecuteAsync(context, cancellationSource.Token);
+            await node.ContinuousCaptureTask!;
+        }
+        finally
+        {
+            PercipioCameraNode.PointCloudMapperOverride = null;
+            node.Dispose();
+        }
+
+        Assert.Equal(1, publisher.BeginCount);
+        Assert.Equal(1, publisher.EndCount);
+        Assert.Single(publisher.PointClouds);
+        Assert.Same(pointCloud, publisher.PointClouds[0]);
+        Assert.Single(context.Outputs);
+        (context.Outputs["DepthImage"] as IDisposable)?.Dispose();
+    }
+
+    private static PercipioFrame CreateDepthFrame()
+    {
+        var buffer = Marshal.AllocHGlobal(sizeof(ushort) * 2);
+        Marshal.WriteInt16(buffer, 0, 1000);
+        Marshal.WriteInt16(buffer, sizeof(ushort), 2000);
+        var frameData = new TY_FRAME_DATA
+        {
+            validCount = 1,
+            image =
+            [
+                new TY_IMAGE_DATA
+                {
+                    componentID = TY_COMPONENT_ID.DEPTH_CAM,
+                    buffer = buffer,
+                    width = 2,
+                    height = 1,
+                    pixelFormat = (uint)TY_PIXEL_FORMAT.DEPTH16
+                }
+            ]
+        };
+        return new PercipioFrame(frameData, () => Marshal.FreeHGlobal(buffer));
+    }
+
+    private sealed class FakePointCloudPublisher(CancellationTokenSource cancellationSource)
+        : ILivePointCloudSink, ILivePointCloudPublisher
+    {
+        public int BeginCount { get; private set; }
+        public int EndCount { get; private set; }
+        public List<PointCloud> PointClouds { get; } = [];
+
+        public void StartPointCloudStream(int pointCount, double animationAmplitude, int randomSeed) =>
+            throw new NotSupportedException();
+
+        public void BeginExternalPointCloudStream() => BeginCount++;
+
+        public void PublishExternalPointCloud(PointCloud pointCloud)
+        {
+            PointClouds.Add(pointCloud);
+            cancellationSource.Cancel();
+        }
+
+        public void EndExternalPointCloudStream() => EndCount++;
+    }
+
     private sealed class FakeExecutionContext : INodeExecutionContext
     {
         public bool? Trigger { get; init; }
@@ -120,7 +250,8 @@ public sealed class PercipioCameraNodeTests
         public List<string> Errors { get; } = [];
         public IProgress<NodeProgress> Progress { get; } = new Progress<NodeProgress>(_ => { });
         public ILiveFrameSink? LiveFrameSink => null;
-        public ILivePointCloudSink? LivePointCloudSink => null;
+        public ILivePointCloudSink? PointCloudSink { get; init; }
+        public ILivePointCloudSink? LivePointCloudSink => PointCloudSink;
 
         public T GetInput<T>(string portName)
         {

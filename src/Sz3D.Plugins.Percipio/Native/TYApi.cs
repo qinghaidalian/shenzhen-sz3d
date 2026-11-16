@@ -418,4 +418,52 @@ public static class TYApi
     }
 
     #endregion
+
+    #region Struct Feature Access
+
+    /// <summary>
+    /// Get a struct feature value.
+    /// </summary>
+    [DllImport(DllName, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
+    public static extern TY_STATUS TYGetStruct(
+        PercipioDeviceHandle hDevice,
+        TY_COMPONENT_ID componentID,
+        TY_FEATURE_ID featureID,
+        IntPtr pStruct,
+        uint structSize);
+
+    /// <summary>
+    /// Set a struct feature value.
+    /// </summary>
+    [DllImport(DllName, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
+    public static extern TY_STATUS TYSetStruct(
+        PercipioDeviceHandle hDevice,
+        TY_COMPONENT_ID componentID,
+        TY_FEATURE_ID featureID,
+        IntPtr pStruct,
+        uint structSize);
+
+    #endregion
+
+    #region Coordinate Mapping
+
+    /// <summary>
+    /// Map depth image to 3D points. 0 depth pixels maps to (NAN, NAN, NAN).
+    /// </summary>
+    /// <param name="srcCalib">Depth image's calibration data.</param>
+    /// <param name="imageW">Width of depth image.</param>
+    /// <param name="imageH">Height of depth image.</param>
+    /// <param name="depth">Depth image buffer.</param>
+    /// <param name="point3d">Output point3D buffer.</param>
+    /// <param name="scaleUnit">Scale unit (default 1.0f, use 0.001f for mm to meter conversion).</param>
+    [DllImport(DllName, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
+    public static extern TY_STATUS TYMapDepthImageToPoint3d(
+        ref TY_CAMERA_CALIB_INFO srcCalib,
+        int imageW,
+        int imageH,
+        IntPtr depth,
+        IntPtr point3d,
+        float scaleUnit);
+
+    #endregion
 }

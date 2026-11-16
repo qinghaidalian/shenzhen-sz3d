@@ -91,9 +91,13 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     private Task? _continuousCaptureTask;
     private bool _disposed;
 
+    private const int ContinuousRetryDelayMs = 100;
+
     // Test seams keep runtime-path tests independent of the native SDK and hardware.
     internal Func<Result>? ConnectOverride { get; set; }
     internal Func<int, CancellationToken, Task<Result<PercipioFrame>>>? FetchFrameOverride { get; set; }
+    internal TY_CAMERA_CALIB_INFO? CalibrationInfoOverride { get; set; }
+    internal static Func<TY_CAMERA_CALIB_INFO, int, int, IntPtr, PointCloud?>? PointCloudMapperOverride { get; set; }
     internal Task? ContinuousCaptureTask => _continuousCaptureTask;
 
     /// <summary>
@@ -113,7 +117,12 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         {
             var overrideResult = ConnectOverride();
             if (overrideResult.IsSuccess)
+            {
+                _depthCalibInfo = CalibrationInfoOverride;
+                _calibrationError = null;
                 _connectionEstablished = true;
+            }
+
             return overrideResult;
         }
 
@@ -287,7 +296,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         var triggerConnected = TryReadTrigger(context, out var trigger);
         if (!triggerConnected)
         {
-            StartContinuousCapture(context, cancellationToken);
+            await StartContinuousCaptureAsync(context, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -298,8 +307,29 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         await CaptureFrameAsync(context, publisher: null, cancellationToken).ConfigureAwait(false);
     }
 
-    private void StartContinuousCapture(INodeExecutionContext context, CancellationToken cancellationToken)
+    private async Task StartContinuousCaptureAsync(
+        INodeExecutionContext context,
+        CancellationToken cancellationToken)
     {
+        if (cancellationToken.IsCancellationRequested)
+            return;
+
+        Task? canceledTask = null;
+        lock (_continuousCaptureGate)
+        {
+            if (_continuousCaptureTask is { IsCompleted: false })
+            {
+                if (_continuousCaptureCts?.IsCancellationRequested != true)
+                    return;
+
+                canceledTask = _continuousCaptureTask;
+                _continuousCaptureCts.Cancel();
+            }
+        }
+
+        if (canceledTask is not null)
+            await canceledTask.ConfigureAwait(false);
+
         if (cancellationToken.IsCancellationRequested)
             return;
 
@@ -326,8 +356,16 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                if (!await CaptureFrameAsync(context, publisher, cancellationToken).ConfigureAwait(false))
+                if (await CaptureFrameAsync(context, publisher, cancellationToken).ConfigureAwait(false))
+                    continue;
+
+                if (cancellationToken.IsCancellationRequested)
                     break;
+
+                // Keep a live session alive across transient SDK/network failures. The next
+                // iteration reconnects when connection setup failed and retries frame fetches
+                // when an established device temporarily stops delivering frames.
+                await Task.Delay(ContinuousRetryDelayMs, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -481,6 +519,19 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         {
             depthImage.Dispose();
             return null;
+        }
+
+        var mapper = PointCloudMapperOverride;
+        if (mapper is not null)
+        {
+            try
+            {
+                return mapper(calibInfo, width, height, depthData.Value);
+            }
+            finally
+            {
+                depthImage.Dispose();
+            }
         }
 
         // Allocate output buffer for 3D points

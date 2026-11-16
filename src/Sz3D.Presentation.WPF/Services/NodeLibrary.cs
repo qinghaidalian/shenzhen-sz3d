@@ -62,6 +62,22 @@ public static class NodeLibrary
                 loadDiagnostics.Add(new OperatorDiagnostic("error", $"插件加载失败 {Path.GetFileName(dll)}：{ex.Message}"));
             }
         }
+        // 1.1) 从 plugins 子目录加载插件 DLL
+        var pluginsDir = Path.Combine(AppContext.BaseDirectory, "plugins");
+        if (Directory.Exists(pluginsDir))
+        {
+            foreach (var dll in Directory.GetFiles(pluginsDir, "Sz3D.Plugins.*.dll"))
+            {
+                try
+                {
+                    Assembly.LoadFrom(dll);
+                }
+                catch (Exception ex)
+                {
+                    loadDiagnostics.Add(new OperatorDiagnostic("error", $"插件加载失败 {Path.GetFileName(dll)}：{ex.Message}"));
+                }
+            }
+        }
 
         // 2) 扫描所有已加载程序集：[NodeType] 节点 + 公开的动态算子提供者
         var assemblies = AppDomain.CurrentDomain.GetAssemblies();

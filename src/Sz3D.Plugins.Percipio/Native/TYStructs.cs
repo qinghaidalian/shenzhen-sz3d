@@ -272,3 +272,28 @@ public struct TY_TRIGGER_PARAM
     public sbyte fps;
     public sbyte rsvd;
 }
+
+/// <summary>
+/// 3D vector with float components (x, y, z).
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct TY_VECT_3F
+{
+    public float x;
+    public float y;
+    public float z;
+}
+
+/// <summary>
+/// Camera calibration information structure.
+/// Contains intrinsic, extrinsic, and distortion parameters.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct TY_CAMERA_CALIB_INFO
+{
+    public int intrinsicWidth;
+    public int intrinsicHeight;
+    public TY_CAMERA_INTRINSIC intrinsic;
+    public TY_CAMERA_EXTRINSIC extrinsic;
+    public TY_CAMERA_DISTORTION distortion;
+}

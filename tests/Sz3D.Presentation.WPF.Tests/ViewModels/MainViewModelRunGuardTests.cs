@@ -43,6 +43,45 @@ public sealed class MainViewModelRunGuardTests
         Assert.NotEqual(BusyText, vm.StatusText);
     }
 
+    [Fact]
+    public async Task StopCommand_CancelsGraphOwnedNodeExecution()
+    {
+        var vm = new MainViewModel(new FakeFileDialogService());
+        var node = new CancellableNode();
+        vm.Editor.AddOperator(new OperatorDescriptor("test:Cancellable", "Test", "Cancellable", "", false, () => node), new Point());
+
+        var run = vm.RunGraphAsync();
+        Assert.False(run.IsCompleted);
+
+        vm.StopCommand.Execute(null);
+        await run;
+
+        Assert.True(node.Canceled);
+    }
+
+    /// <summary>
+    /// 测试专用节点：验证主窗口 Stop 命令把取消信号传递到节点执行。
+    /// </summary>
+    private sealed class CancellableNode : NodeBase
+    {
+        public bool Canceled { get; private set; }
+
+        public override IReadOnlyList<PortDescriptor> InputPorts => [];
+        public override IReadOnlyList<PortDescriptor> OutputPorts => [];
+
+        public override async Task ExecuteAsync(INodeExecutionContext context, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                Canceled = true;
+            }
+        }
+    }
+
     /// <summary>
     /// 测试专用节点：首次执行等待 <see cref="Release"/>，之后立即完成。
     /// 不加 [NodeType]，不会进入全局算子库。

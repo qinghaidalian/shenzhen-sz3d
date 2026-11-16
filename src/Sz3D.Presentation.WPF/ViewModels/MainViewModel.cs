@@ -127,7 +127,13 @@ public sealed class MainViewModel : ViewModelBase
         SaveCommand    = new RelayCommand<object>(_ => SaveProject());
         SaveAsCommand  = new RelayCommand<object>(_ => SaveProjectAs());
         RunCommand     = new RelayCommand<object>(async _ => await RunGraphAsync());
-        StopCommand    = new RelayCommand<object>(_ => { _liveCapture.StopAll(); _livePointCloud.StopAll(); StatusText = "已停止"; });
+        StopCommand    = new RelayCommand<object>(_ =>
+        {
+            Editor.StopExecution();
+            _liveCapture.StopAll();
+            _livePointCloud.StopAll();
+            StatusText = "已停止";
+        });
         RunOnceCommand = new RelayCommand<object>(async _ => await RunGraphAsync());
         ExitCommand    = new RelayCommand<object>(_ => System.Windows.Application.Current?.Shutdown());
 
@@ -172,6 +178,7 @@ public sealed class MainViewModel : ViewModelBase
     private void NewProject()
     {
         if (_isRunning) { StatusText = RunningBusyText; return; }
+        Editor.StopExecution();
         _liveCapture.StopAll();
         _livePointCloud.StopAll();
         Editor.Clear();
@@ -227,6 +234,7 @@ public sealed class MainViewModel : ViewModelBase
     private void LoadProject()
     {
         if (_isRunning) { StatusText = RunningBusyText; return; }
+        Editor.StopExecution();
         _liveCapture.StopAll();
         _livePointCloud.StopAll();
         var path = _dialogs.OpenProjectFile();
@@ -295,6 +303,7 @@ public sealed class MainViewModel : ViewModelBase
     /// <summary>释放实时资源（供窗口关闭时调用），停止 2D 采集与 3D 点云流。</summary>
     public void ReleaseLiveResources()
     {
+        Editor.StopExecution();
         _liveCapture.StopAll();
         _livePointCloud.StopAll();
     }

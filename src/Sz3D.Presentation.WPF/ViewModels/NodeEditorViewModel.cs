@@ -142,6 +142,10 @@ public sealed class NodeEditorViewModel : ViewModelBase
 
     private ILiveFrameSink? _liveFrameSink;
     private ILivePointCloudSink? _livePointCloudSink;
+    private CancellationTokenSource? _executionCts;
+
+    /// <summary>取消当前图执行及其节点拥有的后台采集会话。</summary>
+    public void StopExecution() => _executionCts?.Cancel();
 
     /// <summary>注入实时帧接收器，供执行时透传给采集节点的 <see cref="INodeExecutionContext"/>。</summary>
     /// <param name="sink">实时帧接收器实现（UI 侧服务）。</param>
@@ -588,6 +592,8 @@ public sealed class NodeEditorViewModel : ViewModelBase
     /// <summary>清空画布上的全部节点、连线、分组与派生状态（新建/加载前复位）。</summary>
     public void Clear()
     {
+        StopExecution();
+
         // 从底层图模型移除所有节点（会级联删连线）与分组
         foreach (var n in Nodes.ToList())
             _graph.RemoveNode(n.Model.Id);
@@ -616,6 +622,15 @@ public sealed class NodeEditorViewModel : ViewModelBase
     /// <summary>运行整张算子图；log 回调用于把节点日志写入日志视图。</summary>
     public async Task ExecuteAsync(Action<string, string> log)
     {
+        var executionCts = new CancellationTokenSource();
+        var previousCts = Interlocked.Exchange(ref _executionCts, executionCts);
+        if (previousCts is not null)
+        {
+            previousCts.Cancel();
+            previousCts.Dispose();
+        }
+
+        var cancellationToken = executionCts.Token;
         var store = new Dictionary<PortId, object?>();
         var order = _graph.TopologicalOrder();
         var vmById = Nodes.ToDictionary(n => n.Model.Id);
@@ -637,7 +652,7 @@ public sealed class NodeEditorViewModel : ViewModelBase
             var ctx = new UiContext(node, store, log, _liveFrameSink, _livePointCloudSink);
             try
             {
-                await node.Instance.ExecuteAsync(ctx, CancellationToken.None);
+                await node.Instance.ExecuteAsync(ctx, cancellationToken).ConfigureAwait(true);
                 SetExecutionState(node, vm, NodeExecutionState.Completed);
             }
             catch (Exception ex)

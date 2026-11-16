@@ -3,11 +3,9 @@
     Percipio SDK Configuration:
     Set the PercipioSdkPath property to the root of the camport4 SDK directory.
     Default: PERCIPIO_SDK_PATH environment variable, or the standard SDK layout.
-    
     Example: 
       set PERCIPIO_SDK_PATH=C:\Percipio\camport4-main
       dotnet build
-    
     Or pass directly:
       dotnet build -p:PercipioSdkPath=C:\Percipio\camport4-main
   -->
@@ -17,7 +15,6 @@
     <Nullable>enable</Nullable>
     <!-- Copy local assemblies for plugin isolation in AssemblyLoadContext -->
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-    
     <!-- Configurable SDK path - defaults to environment variable -->
     <PercipioSdkPath Condition="'$(PercipioSdkPath)' == ''">$(PERCIPIO_SDK_PATH)</PercipioSdkPath>
   </PropertyGroup>
@@ -42,6 +39,16 @@
     <Copy SourceFiles="@(PercipioSdkDlls)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" />
   </Target>
   
+  <!-- Copy plugin DLL and SDK DLLs to WPF app's plugins directory -->
+  <Target Name="CopyToPluginsFolder" AfterTargets="Build">
+    <PropertyGroup>
+      <!-- Use MSBuildProjectDirectory to get project location, then navigate to WPF app output -->
+      <WpfAppOutputPath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\Sz3D.Presentation.WPF\bin\$(Configuration)\net10.0-windows\plugins\'))</WpfAppOutputPath>
+    </PropertyGroup>
+    <MakeDir Directories="$(WpfAppOutputPath)" Condition="!Exists('$(WpfAppOutputPath)')" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(WpfAppOutputPath)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(PercipioSdkDlls)" DestinationFolder="$(WpfAppOutputPath)" SkipUnchangedFiles="true" Condition="'$(PercipioSdkPath)' != ''" />
+  </Target>
   <!-- Warning if SDK path is not configured -->
   <Target Name="WarnMissingSdkPath" BeforeTargets="Build" Condition="'$(PercipioSdkPath)' == ''">
     <Warning Text="PercipioSdkPath is not set. SDK DLLs will not be copied. Set PERCIPIO_SDK_PATH environment variable or pass -p:PercipioSdkPath=&lt;path&gt;." />
