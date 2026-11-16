@@ -135,12 +135,12 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
 
         if (!string.IsNullOrWhiteSpace(DeviceIP))
         {
-            deviceResult = PercipioSDK.OpenDeviceWithIP(_interface, DeviceIP);
+            deviceResult = PercipioSDK.OpenDeviceWithIP(_interface!, DeviceIP);
         }
         else
         {
             // Discover devices
-            var devicesResult = PercipioSDK.GetDevices(_interface);
+            var devicesResult = PercipioSDK.GetDevices(_interface!);
             if (!devicesResult.IsSuccess)
                 return Result.Fail($"Failed to discover devices: {devicesResult.Error}");
 
@@ -148,7 +148,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
             if (devices == null || devices.Count == 0)
                 return Result.Fail("No Percipio devices found. Please check camera connection.");
 
-            deviceResult = PercipioSDK.OpenDevice(_interface, devices[0].Id);
+            deviceResult = PercipioSDK.OpenDevice(_interface!, devices[0].Id);
         }
 
         if (!deviceResult.IsSuccess)
@@ -157,7 +157,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         _device = deviceResult.Value;
 
         // Configure enabled components
-        var availableComponentsResult = _device.GetComponentIds();
+        var availableComponentsResult = _device!.GetComponentIds();
         if (!availableComponentsResult.IsSuccess)
             return Result.Fail($"Failed to get components: {availableComponentsResult.Error}");
 
@@ -234,15 +234,28 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
             }
         }
 
-        // Capture frame
-        var frameResult = _device!.FetchFrame(TimeoutMs);
+        // Capture frame with cancellation support
+        // Use a shorter timeout in a loop to check for cancellation
+        var frameResult = await FetchFrameWithCancellationAsync(_device!, TimeoutMs, cancellationToken);
+        
+        if (cancellationToken.IsCancellationRequested)
+        {
+            context.LogWarning("Frame capture cancelled.");
+            return;
+        }
+        
         if (!frameResult.IsSuccess)
         {
             context.LogError($"Failed to capture frame: {frameResult.Error}");
             return;
         }
 
-        using var frame = frameResult.Value;
+        var frame = frameResult.Value;
+        if (frame == null)
+        {
+            context.LogError("Frame capture returned null.");
+            return;
+        }
 
         // Output depth image
         if (EnableDepth)
@@ -287,8 +300,55 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         }
 
         context.LogInfo($"Frame captured: {frame.ImageCount} images, timestamp={frame.Timestamp}");
-
-        await Task.CompletedTask;
+        
+        // Dispose the frame when done
+        frame.Dispose();
+    }
+    
+    /// <summary>
+    /// Fetches a frame from the device with cancellation support.
+    /// Uses shorter polling intervals to allow cancellation between attempts.
+    /// </summary>
+    private static async Task<Result<PercipioFrame>> FetchFrameWithCancellationAsync(
+        PercipioDevice device, 
+        int totalTimeoutMs, 
+        CancellationToken cancellationToken)
+    {
+        // Use 200ms polling interval for responsive cancellation
+        const int pollIntervalMs = 200;
+        var remainingTimeout = totalTimeoutMs;
+        
+        while (remainingTimeout > 0 && !cancellationToken.IsCancellationRequested)
+        {
+            var attemptTimeout = Math.Min(pollIntervalMs, remainingTimeout);
+            var frameResult = device.FetchFrame(attemptTimeout);
+            
+            if (frameResult.IsSuccess)
+            {
+                return frameResult;
+            }
+            
+            // Only timeout error allows retry
+            if (!frameResult.Error.Contains("timeout", StringComparison.OrdinalIgnoreCase))
+            {
+                return frameResult;
+            }
+            
+            remainingTimeout -= attemptTimeout;
+            
+            // Yield to allow cancellation check
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                await Task.Delay(1, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Result<PercipioFrame>.Fail("Operation cancelled");
+        }
+        
+        return Result<PercipioFrame>.Fail("Frame capture timeout");
     }
 
     #endregion

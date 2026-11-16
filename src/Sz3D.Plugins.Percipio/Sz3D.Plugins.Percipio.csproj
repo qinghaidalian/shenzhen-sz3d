@@ -1,11 +1,25 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
+  <!--
+    Percipio SDK Configuration:
+    Set the PercipioSdkPath property to the root of the camport4 SDK directory.
+    Default: PERCIPIO_SDK_PATH environment variable, or the standard SDK layout.
+    
+    Example: 
+      set PERCIPIO_SDK_PATH=C:\Percipio\camport4-main
+      dotnet build
+    
+    Or pass directly:
+      dotnet build -p:PercipioSdkPath=C:\Percipio\camport4-main
+  -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <!-- Copy local assemblies for plugin isolation in AssemblyLoadContext -->
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    
+    <!-- Configurable SDK path - defaults to environment variable -->
+    <PercipioSdkPath Condition="'$(PercipioSdkPath)' == ''">$(PERCIPIO_SDK_PATH)</PercipioSdkPath>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,15 +31,20 @@
     <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.10.0.20241108" />
   </ItemGroup>
 
-  <!-- Copy Percipio SDK DLLs from the SDK directory -->
-  <ItemGroup>
-    <PercipioSdkDlls Include="C:\Users\aisha\OneDrive\デスクトップ\3D视觉开发项目\图漾相机\camport4-main\lib\win\hostapp\x64\tycam.dll" />
-    <PercipioSdkDlls Include="C:\Users\aisha\OneDrive\デスクトップ\3D视觉开发项目\图漾相机\camport4-main\lib\win\hostapp\x64\tyimgproc.dll" />
-    <PercipioSdkDlls Include="C:\Users\aisha\OneDrive\デスクトップ\3D视觉开发项目\图漾相机\camport4-main\lib\win\hostapp\x64\opencv_world4100.dll" />
+  <!-- Copy Percipio SDK DLLs from the configured SDK directory -->
+  <ItemGroup Condition="'$(PercipioSdkPath)' != ''">
+    <PercipioSdkDlls Include="$(PercipioSdkPath)\lib\win\hostapp\x64\tycam.dll" />
+    <PercipioSdkDlls Include="$(PercipioSdkPath)\lib\win\hostapp\x64\tyimgproc.dll" />
+    <PercipioSdkDlls Include="$(PercipioSdkPath)\lib\win\hostapp\x64\opencv_world4100.dll" />
   </ItemGroup>
 
-  <Target Name="CopyPercipioSdkDlls" AfterTargets="Build">
+  <Target Name="CopyPercipioSdkDlls" AfterTargets="Build" Condition="'$(PercipioSdkPath)' != ''">
     <Copy SourceFiles="@(PercipioSdkDlls)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" />
+  </Target>
+  
+  <!-- Warning if SDK path is not configured -->
+  <Target Name="WarnMissingSdkPath" BeforeTargets="Build" Condition="'$(PercipioSdkPath)' == ''">
+    <Warning Text="PercipioSdkPath is not set. SDK DLLs will not be copied. Set PERCIPIO_SDK_PATH environment variable or pass -p:PercipioSdkPath=&lt;path&gt;." />
   </Target>
 
 </Project>
