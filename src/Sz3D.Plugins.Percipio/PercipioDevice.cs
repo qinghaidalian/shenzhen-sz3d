@@ -1,0 +1,265 @@
+using System.Runtime.InteropServices;
+using Sz3D.Core.Infrastructure.Common;
+using Sz3D.Plugins.Percipio.Native;
+
+namespace Sz3D.Plugins.Percipio;
+
+/// <summary>
+/// Represents an opened Percipio device with IDisposable pattern.
+/// Provides methods to configure components, start/stop capture, and fetch frames.
+/// </summary>
+public sealed class PercipioDevice : IDisposable
+{
+    private readonly PercipioDeviceHandle _handle;
+    private readonly string _deviceId;
+    private bool _disposed;
+    private bool _capturing;
+    private readonly List<IntPtr> _buffers = [];
+
+    internal PercipioDevice(PercipioDeviceHandle handle, string deviceId)
+    {
+        _handle = handle;
+        _deviceId = deviceId;
+    }
+
+    /// <summary>
+    /// The device serial number/ID.
+    /// </summary>
+    public string DeviceId => _deviceId;
+
+    /// <summary>
+    /// Get all available component IDs for this device.
+    /// </summary>
+    public Result<TY_COMPONENT_ID> GetComponentIds()
+    {
+        ThrowIfDisposed();
+
+        var status = TYApi.TYGetComponentIDs(_handle, out var ids);
+        return status == TY_STATUS.OK
+            ? Result<TY_COMPONENT_ID>.Ok(ids)
+            : Result<TY_COMPONENT_ID>.Fail(TYApi.GetErrorString(status));
+    }
+
+    /// <summary>
+    /// Get currently enabled component IDs.
+    /// </summary>
+    public Result<TY_COMPONENT_ID> GetEnabledComponents()
+    {
+        ThrowIfDisposed();
+
+        var status = TYApi.TYGetEnabledComponents(_handle, out var ids);
+        return status == TY_STATUS.OK
+            ? Result<TY_COMPONENT_ID>.Ok(ids)
+            : Result<TY_COMPONENT_ID>.Fail(TYApi.GetErrorString(status));
+    }
+
+    /// <summary>
+    /// Enable a component by ID.
+    /// </summary>
+    public Result EnableComponent(TY_COMPONENT_ID componentId)
+    {
+        ThrowIfDisposed();
+
+        if (_capturing)
+            return Result.Fail("Cannot enable components while capturing.");
+
+        var status = TYApi.TYEnableComponents(_handle, componentId);
+        return status == TY_STATUS.OK
+            ? Result.Ok()
+            : Result.Fail($"Failed to enable component {componentId}: {TYApi.GetErrorString(status)}");
+    }
+
+    /// <summary>
+    /// Disable a component by ID.
+    /// </summary>
+    public Result DisableComponent(TY_COMPONENT_ID componentId)
+    {
+        ThrowIfDisposed();
+
+        if (_capturing)
+            return Result.Fail("Cannot disable components while capturing.");
+
+        var status = TYApi.TYDisableComponents(_handle, componentId);
+        return status == TY_STATUS.OK
+            ? Result.Ok()
+            : Result.Fail($"Failed to disable component {componentId}: {TYApi.GetErrorString(status)}");
+    }
+
+    /// <summary>
+    /// Set exposure time in microseconds.
+    /// </summary>
+    public Result SetExposure(int exposureUs, TY_COMPONENT_ID component = TY_COMPONENT_ID.DEPTH_CAM)
+    {
+        ThrowIfDisposed();
+
+        // Try float exposure first (TY_FLOAT_EXPOSURE_TIME_US)
+        var status = TYApi.TYSetFloat(_handle, component, TY_FEATURE_ID.FLOAT_EXPOSURE_TIME_US, exposureUs);
+        if (status == TY_STATUS.OK)
+            return Result.Ok();
+
+        // Fallback to integer exposure (TY_INT_EXPOSURE_TIME)
+        status = TYApi.TYSetInt(_handle, component, TY_FEATURE_ID.INT_EXPOSURE_TIME, exposureUs);
+        return status == TY_STATUS.OK
+            ? Result.Ok()
+            : Result.Fail($"Failed to set exposure: {TYApi.GetErrorString(status)}");
+    }
+
+    /// <summary>
+    /// Set gain value.
+    /// </summary>
+    public Result SetGain(int gain, TY_COMPONENT_ID component = TY_COMPONENT_ID.DEPTH_CAM)
+    {
+        ThrowIfDisposed();
+
+        var status = TYApi.TYSetInt(_handle, component, TY_FEATURE_ID.INT_GAIN, gain);
+        return status == TY_STATUS.OK
+            ? Result.Ok()
+            : Result.Fail($"Failed to set gain: {TYApi.GetErrorString(status)}");
+    }
+
+    /// <summary>
+    /// Enable or disable auto exposure.
+    /// </summary>
+    public Result SetAutoExposure(bool enable, TY_COMPONENT_ID component = TY_COMPONENT_ID.DEPTH_CAM)
+    {
+        ThrowIfDisposed();
+
+        var status = TYApi.TYSetBool(_handle, component, TY_FEATURE_ID.BOOL_AUTO_EXPOSURE, enable);
+        return status == TY_STATUS.OK
+            ? Result.Ok()
+            : Result.Fail($"Failed to set auto exposure: {TYApi.GetErrorString(status)}");
+    }
+
+    /// <summary>
+    /// Get the required frame buffer size for current configuration.
+    /// </summary>
+    public Result<uint> GetFrameBufferSize()
+    {
+        ThrowIfDisposed();
+
+        var status = TYApi.TYGetFrameBufferSize(_handle, out var size);
+        return status == TY_STATUS.OK
+            ? Result<uint>.Ok(size)
+            : Result<uint>.Fail(TYApi.GetErrorString(status));
+    }
+
+    /// <summary>
+    /// Start capturing frames.
+    /// </summary>
+    public Result StartCapture()
+    {
+        ThrowIfDisposed();
+
+        if (_capturing)
+            return Result.Ok();
+
+        // Get buffer size and allocate buffers
+        var bufferSizeResult = GetFrameBufferSize();
+        if (!bufferSizeResult.IsSuccess)
+            return Result.Fail($"Failed to get frame buffer size: {bufferSizeResult.Error}");
+
+        var bufferSize = bufferSizeResult.Value!;
+
+        // Allocate and enqueue buffers (at least 3 for smooth capture)
+        for (int i = 0; i < 3; i++)
+        {
+            var buffer = Marshal.AllocHGlobal((int)bufferSize);
+            _buffers.Add(buffer);
+
+            var status = TYApi.TYEnqueueBuffer(_handle, buffer, bufferSize);
+            if (status != TY_STATUS.OK)
+            {
+                // Cleanup allocated buffers on failure
+                foreach (var buf in _buffers)
+                    Marshal.FreeHGlobal(buf);
+                _buffers.Clear();
+                return Result.Fail($"Failed to enqueue buffer: {TYApi.GetErrorString(status)}");
+            }
+        }
+
+        var startStatus = TYApi.TYStartCapture(_handle);
+        if (startStatus != TY_STATUS.OK)
+        {
+            // Cleanup on failure
+            TYApi.TYClearBufferQueue(_handle);
+            foreach (var buf in _buffers)
+                Marshal.FreeHGlobal(buf);
+            _buffers.Clear();
+            return Result.Fail($"Failed to start capture: {TYApi.GetErrorString(startStatus)}");
+        }
+
+        _capturing = true;
+        return Result.Ok();
+    }
+
+    /// <summary>
+    /// Stop capturing frames.
+    /// </summary>
+    public Result StopCapture()
+    {
+        ThrowIfDisposed();
+
+        if (!_capturing)
+            return Result.Ok();
+
+        var status = TYApi.TYStopCapture(_handle);
+        _capturing = false;
+
+        // Clear buffer queue and free buffers
+        TYApi.TYClearBufferQueue(_handle);
+        foreach (var buffer in _buffers)
+            Marshal.FreeHGlobal(buffer);
+        _buffers.Clear();
+
+        return status == TY_STATUS.OK
+            ? Result.Ok()
+            : Result.Fail($"Failed to stop capture: {TYApi.GetErrorString(status)}");
+    }
+
+    /// <summary>
+    /// Fetch a frame from the device.
+    /// </summary>
+    /// <param name="timeoutMs">Timeout in milliseconds. -1 for infinite wait.</param>
+    /// <returns>The captured frame data or error.</returns>
+    public Result<PercipioFrame> FetchFrame(int timeoutMs = 3000)
+    {
+        ThrowIfDisposed();
+
+        if (!_capturing)
+            return Result<PercipioFrame>.Fail("Device is not capturing. Call StartCapture() first.");
+
+        var status = TYApi.TYFetchFrame(_handle, out var frameData, timeoutMs);
+        if (status != TY_STATUS.OK)
+        {
+            return status == TY_STATUS.TIMEOUT
+                ? Result<PercipioFrame>.Fail("Frame capture timeout")
+                : Result<PercipioFrame>.Fail($"Failed to fetch frame: {TYApi.GetErrorString(status)}");
+        }
+
+        // Re-enqueue the buffer
+        if (frameData.userBuffer != IntPtr.Zero)
+        {
+            TYApi.TYEnqueueBuffer(_handle, frameData.userBuffer, (uint)frameData.bufferSize);
+        }
+
+        return Result<PercipioFrame>.Ok(new PercipioFrame(frameData));
+    }
+
+    private void ThrowIfDisposed()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+
+        if (_capturing)
+            StopCapture();
+
+        _handle?.Dispose();
+        _disposed = true;
+    }
+
+    public override string ToString() => $"PercipioDevice: {DeviceId}";
+}

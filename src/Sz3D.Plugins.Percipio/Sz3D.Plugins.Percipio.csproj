@@ -1,15 +1,31 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <ItemGroup>
-    <ProjectReference Include="..\Sz3D.Core.Infrastructure\Sz3D.Core.Infrastructure.csproj" />
-  </ItemGroup>
-
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <!-- 让插件在独立 AssemblyLoadContext 从 ./plugins/ 隔离加载时也能解析原生库，避免 DllNotFound。 -->
+    <!-- Copy local assemblies for plugin isolation in AssemblyLoadContext -->
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Sz3D.Core.Infrastructure\Sz3D.Core.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenCvSharp4" Version="4.10.0.20241108" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.10.0.20241108" />
+  </ItemGroup>
+
+  <!-- Copy Percipio SDK DLLs from the SDK directory -->
+  <ItemGroup>
+    <PercipioSdkDlls Include="C:\Users\aisha\OneDrive\デスクトップ\3D视觉开发项目\图漾相机\camport4-main\lib\win\hostapp\x64\tycam.dll" />
+    <PercipioSdkDlls Include="C:\Users\aisha\OneDrive\デスクトップ\3D视觉开发项目\图漾相机\camport4-main\lib\win\hostapp\x64\tyimgproc.dll" />
+    <PercipioSdkDlls Include="C:\Users\aisha\OneDrive\デスクトップ\3D视觉开发项目\图漾相机\camport4-main\lib\win\hostapp\x64\opencv_world4100.dll" />
+  </ItemGroup>
+
+  <Target Name="CopyPercipioSdkDlls" AfterTargets="Build">
+    <Copy SourceFiles="@(PercipioSdkDlls)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>
