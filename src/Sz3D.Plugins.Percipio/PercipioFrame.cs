@@ -133,7 +133,7 @@ public sealed class PercipioFrame : IDisposable
         for (int i = 0; i < _frameData.validCount; i++)
         {
             ref var img = ref _frameData.image[i];
-            if (img.buffer == IntPtr.Zero || img.width <= 0 || img.height <= 0)
+            if (img.status != (int)TY_STATUS.OK || img.buffer == IntPtr.Zero || img.width <= 0 || img.height <= 0)
                 continue;
 
             var mat = CreateMatFromImageData(img);
@@ -151,7 +151,7 @@ public sealed class PercipioFrame : IDisposable
         for (int i = 0; i < _frameData.validCount; i++)
         {
             ref var img = ref _frameData.image[i];
-            if (img.componentID.HasFlag(componentId) && img.buffer != IntPtr.Zero)
+            if (img.status == (int)TY_STATUS.OK && img.componentID.HasFlag(componentId) && img.buffer != IntPtr.Zero && img.width > 0 && img.height > 0)
             {
                 imageData = img;
                 return true;

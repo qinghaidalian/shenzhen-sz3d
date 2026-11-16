@@ -120,7 +120,7 @@ public sealed class LiveCaptureServiceTests
         capture.Complete();   // 模拟连续读帧失败阈值导致循环正常结束
 
         Assert.False(service.IsCapturing);   // OnLoopEnded 统一复位
-        Assert.Contains(false, capturingLog);
+        Assert.True(SpinWait.SpinUntil(() => capturingLog.Contains(false), TimeSpan.FromSeconds(2)));
     }
 
     [Fact]

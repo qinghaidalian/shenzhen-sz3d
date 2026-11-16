@@ -274,6 +274,21 @@ public struct TY_TRIGGER_PARAM
 }
 
 /// <summary>
+/// Extended trigger parameters used by the camport4 SDK.
+/// </summary>
+[StructLayout(LayoutKind.Explicit, Size = 132)]
+public struct TY_TRIGGER_PARAM_EX
+{
+    [FieldOffset(0)]
+    public TY_TRIGGER_MODE mode;
+
+    // The native union is aligned at offset 4 and occupies 128 bytes.
+    [FieldOffset(4)]
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
+    public int[] reserved;
+}
+
+/// <summary>
 /// 3D vector with float components (x, y, z).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]

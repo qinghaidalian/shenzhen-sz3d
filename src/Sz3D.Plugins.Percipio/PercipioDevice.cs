@@ -54,6 +54,57 @@ public sealed class PercipioDevice : IDisposable
     }
 
     /// <summary>
+    /// Reads the depth scale unit reported by the camera.
+    /// </summary>
+    /// <returns>The scale in the camera's depth unit, or an SDK error.</returns>
+    public Result<float> GetDepthScaleUnit()
+    {
+        ThrowIfDisposed();
+
+        var status = TYApi.TYGetFloat(
+            _handle,
+            TY_COMPONENT_ID.DEPTH_CAM,
+            TY_FEATURE_ID.FLOAT_SCALE_UNIT,
+            out var scaleUnit);
+        return status == TY_STATUS.OK && scaleUnit > 0f
+            ? Result<float>.Ok(scaleUnit)
+            : Result<float>.Fail($"Failed to get depth scale unit: {TYApi.GetErrorString(status)}");
+    }
+
+    /// <summary>
+    /// Configures the device for free-running capture instead of hardware triggering.
+    /// </summary>
+    public Result SetFreeRunMode()
+    {
+        ThrowIfDisposed();
+
+        var trigger = new TY_TRIGGER_PARAM_EX
+        {
+            mode = TY_TRIGGER_MODE.OFF,
+            reserved = new int[32]
+        };
+        var size = (uint)Marshal.SizeOf<TY_TRIGGER_PARAM_EX>();
+        var pointer = Marshal.AllocHGlobal((int)size);
+        try
+        {
+            Marshal.StructureToPtr(trigger, pointer, false);
+            var status = TYApi.TYSetStruct(
+                _handle,
+                TY_COMPONENT_ID.DEVICE,
+                TY_FEATURE_ID.STRUCT_TRIGGER_PARAM_EX,
+                pointer,
+                size);
+            return status == TY_STATUS.OK
+                ? Result.Ok()
+                : Result.Fail($"Failed to disable hardware trigger: {TYApi.GetErrorString(status)}");
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(pointer);
+        }
+    }
+
+    /// <summary>
     /// Enable a component by ID.
     /// </summary>
     public Result EnableComponent(TY_COMPONENT_ID componentId)

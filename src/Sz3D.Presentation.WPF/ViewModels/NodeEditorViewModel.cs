@@ -644,6 +644,7 @@ public sealed class NodeEditorViewModel : ViewModelBase
             if (node.Instance is null) continue;
             var vm = vmById.GetValueOrDefault(node.Id);
             SetExecutionState(node, vm, NodeExecutionState.Running);
+            log("info", $"开始执行节点：{node.DisplayName}");
 
             // 沿每条连线把上游输出传播到下游输入
             foreach (var conn in _graph.Connections.Where(c => c.TargetNodeId == node.Id))
@@ -654,6 +655,7 @@ public sealed class NodeEditorViewModel : ViewModelBase
             {
                 await node.Instance.ExecuteAsync(ctx, cancellationToken).ConfigureAwait(true);
                 SetExecutionState(node, vm, NodeExecutionState.Completed);
+                log("info", $"节点执行完成：{node.DisplayName}");
             }
             catch (Exception ex)
             {

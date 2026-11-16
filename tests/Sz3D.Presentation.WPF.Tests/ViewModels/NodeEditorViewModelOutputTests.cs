@@ -30,6 +30,8 @@ public sealed class NodeEditorViewModelOutputTests
         await editor.ExecuteAsync((l, m) => logs.Add((l, m)));
 
         Assert.Equal(3, editor.ImageOutput!.PixelWidth);
+        Assert.Contains(logs, entry => entry.Message.Contains("开始执行节点：源", StringComparison.Ordinal));
+        Assert.Contains(logs, entry => entry.Message.Contains("节点执行完成：处理", StringComparison.Ordinal));
         Assert.DoesNotContain(logs, e => e.Level == "warning");
     }
 

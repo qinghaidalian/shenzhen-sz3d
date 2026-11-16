@@ -176,6 +176,34 @@ public sealed class LivePointCloudServiceTests
         Assert.Null(ex);
     }
 
+    [Fact]
+    public void ExternalPublisher_ForwardsCloudAndLogsLifecycle()
+    {
+        var streamingStates = new List<bool>();
+        var logs = new List<(string Level, string Message)>();
+        var service = new LivePointCloudService(
+            streamingStates.Add,
+            (level, message) => logs.Add((level, message)),
+            SyncMarshal,
+            loopFactory: null,
+            nowMs: () => 1000);
+        var received = new List<PointCloud>();
+        service.SetRenderer(received.Add);
+
+        service.BeginExternalPointCloudStream();
+        var cloud = MakeCloud(2);
+        service.PublishExternalPointCloud(cloud);
+        service.EndExternalPointCloudStream();
+
+        Assert.False(service.IsStreaming);
+        Assert.Equal([true, false], streamingStates);
+        Assert.Single(received);
+        Assert.Same(cloud, received[0]);
+        Assert.Contains(logs, entry => entry.Message.Contains("外部点云流已开始", StringComparison.Ordinal));
+        Assert.Contains(logs, entry => entry.Message.Contains("首帧相机点云", StringComparison.Ordinal));
+        Assert.Contains(logs, entry => entry.Message.Contains("外部点云流已结束", StringComparison.Ordinal));
+    }
+
     private static PointCloud MakeCloud(int count) => new()
     {
         X = new float[count],

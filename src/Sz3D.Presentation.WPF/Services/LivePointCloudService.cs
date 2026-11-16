@@ -118,6 +118,7 @@ public sealed class LivePointCloudService : ILivePointCloudSink, ILivePointCloud
         }
 
         oldCts?.Cancel();
+        LogMarshaled("info", "3D 相机外部点云流已开始。");
         _marshal(() => _onStreamingChanged(true));
     }
 
@@ -129,6 +130,8 @@ public sealed class LivePointCloudService : ILivePointCloudSink, ILivePointCloud
         {
             if (!_externalStreaming)
                 return;
+            if (!_hasPushed)
+                LogMarshaled("info", $"3D 视图收到首帧相机点云，点数={pointCloud.Count}。");
         }
 
         PushCloud(pointCloud);
@@ -142,6 +145,7 @@ public sealed class LivePointCloudService : ILivePointCloudSink, ILivePointCloud
             _externalStreaming = false;
         }
 
+        LogMarshaled("info", "3D 相机外部点云流已结束。");
         _marshal(() => _onStreamingChanged(false));
     }
 

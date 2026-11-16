@@ -111,7 +111,7 @@ public sealed class PercipioCameraNodeTests
 
         Assert.Equal(1, connectCalls);
         Assert.Equal(1, fetchCalls);
-        Assert.Contains(context.Infos, message => message.Contains("Frame captured", StringComparison.Ordinal));
+        Assert.Contains(context.Infos, message => message.Contains("收到帧", StringComparison.Ordinal));
         node.Dispose();
     }
 
@@ -143,6 +143,66 @@ public sealed class PercipioCameraNodeTests
 
         Assert.Equal(2, fetchCalls);
         Assert.Contains(context.Errors, message => message.Contains("temporary frame failure", StringComparison.Ordinal));
+        node.Dispose();
+    }
+
+    [Fact]
+    public async Task ContinuousCapture_LogsFetchExceptionAndEndsWithoutFaulting()
+    {
+        using var cancellationSource = new CancellationTokenSource();
+        var publisher = new FakePointCloudPublisher(cancellationSource);
+        var context = new FakeExecutionContext
+        {
+            GetInputException = new InvalidOperationException("Trigger is not connected."),
+            PointCloudSink = publisher
+        };
+        var node = new PercipioCameraNode
+        {
+            ConnectOverride = () => Result.Ok()
+        };
+        node.FetchFrameOverride = (_, _) =>
+        {
+            cancellationSource.Cancel();
+            throw new InvalidOperationException("SDK fetch failed");
+        };
+
+        await node.ExecuteAsync(context, cancellationSource.Token);
+        var task = node.ContinuousCaptureTask;
+        Assert.NotNull(task);
+        await task!;
+
+        Assert.Contains(context.Errors, message => message.Contains("SDK fetch failed", StringComparison.Ordinal));
+        Assert.Equal(1, publisher.BeginCount);
+        Assert.Equal(1, publisher.EndCount);
+        node.Dispose();
+    }
+
+    [Fact]
+    public async Task ContinuousCapture_RetriesConnectionAfterConnectionFailure()
+    {
+        using var cancellationSource = new CancellationTokenSource();
+        var context = new FakeExecutionContext
+        {
+            GetInputException = new InvalidOperationException("Trigger is not connected.")
+        };
+        var node = new PercipioCameraNode();
+        var connectCalls = 0;
+        node.ConnectOverride = () =>
+        {
+            connectCalls++;
+            return connectCalls == 1 ? Result.Fail("camera busy") : Result.Ok();
+        };
+        node.FetchFrameOverride = (_, _) =>
+        {
+            cancellationSource.Cancel();
+            return Task.FromResult(Result<PercipioFrame>.Ok(new PercipioFrame(default)));
+        };
+
+        await node.ExecuteAsync(context, cancellationSource.Token);
+        await node.ContinuousCaptureTask!;
+
+        Assert.Equal(2, connectCalls);
+        Assert.Contains(context.Errors, message => message.Contains("camera busy", StringComparison.Ordinal));
         node.Dispose();
     }
 

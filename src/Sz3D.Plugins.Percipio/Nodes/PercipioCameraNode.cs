@@ -1,3 +1,4 @@
+using System.Net;
 using System.Runtime.InteropServices;
 using OpenCvSharp;
 using Sz3D.Core.Infrastructure;
@@ -86,6 +87,10 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     private string? _calibrationError;
     private bool _calibrationWarningLogged;
     private bool _connectionEstablished;
+    private float _depthScaleUnit = 0.001f;
+    private string? _scaleUnitError;
+    private string? _selectedInterfaceIp;
+    private long _capturedFrameCount;
     private readonly object _continuousCaptureGate = new();
     private CancellationTokenSource? _continuousCaptureCts;
     private Task? _continuousCaptureTask;
@@ -113,128 +118,166 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         if (_device != null || _connectionEstablished)
             return Result.Ok();
 
-        if (ConnectOverride is not null)
+        try
         {
-            var overrideResult = ConnectOverride();
-            if (overrideResult.IsSuccess)
+            if (ConnectOverride is not null)
             {
-                _depthCalibInfo = CalibrationInfoOverride;
-                _calibrationError = null;
-                _connectionEstablished = true;
+                var overrideResult = ConnectOverride();
+                if (overrideResult.IsSuccess)
+                {
+                    _depthCalibInfo = CalibrationInfoOverride;
+                    _calibrationError = null;
+                    _connectionEstablished = true;
+                }
+
+                return overrideResult;
             }
 
-            return overrideResult;
-        }
+            var initResult = PercipioSDK.Initialize();
+            if (!initResult.IsSuccess)
+                return FailConnection(initResult.Error);
 
-        // Initialize SDK
-        var initResult = PercipioSDK.Initialize();
-        if (!initResult.IsSuccess)
-            return initResult;
+            var interfacesResult = PercipioSDK.GetInterfaces();
+            if (!interfacesResult.IsSuccess)
+                return FailConnection($"Failed to get interfaces: {interfacesResult.Error}");
 
-        // Get interfaces
-        var interfacesResult = PercipioSDK.GetInterfaces();
-        if (!interfacesResult.IsSuccess)
-            return Result.Fail($"Failed to get interfaces: {interfacesResult.Error}");
+            var interfaces = interfacesResult.Value;
+            if (interfaces is null || interfaces.Count == 0)
+                return FailConnection("No network interfaces found. Please check network connection.");
 
-        var interfaces = interfacesResult.Value;
-        if (interfaces == null || interfaces.Count == 0)
-            return Result.Fail("No network interfaces found. Please check network connection.");
+            var networkInterface = SelectNetworkInterface(interfaces);
+            if (networkInterface is null)
+                return FailConnection("No network interface available. Please connect to a network.");
 
-        // Find a network interface (Ethernet or WiFi)
-        PercipioInterfaceInfo? networkInterface = null;
-        foreach (var iface in interfaces)
-        {
-            if (iface.IsNetwork)
+            _selectedInterfaceIp = networkInterface.IpAddress;
+            var openIfaceResult = PercipioSDK.OpenInterface(networkInterface.Id);
+            if (!openIfaceResult.IsSuccess)
+                return FailConnection($"Failed to open interface: {openIfaceResult.Error}");
+
+            _interface = openIfaceResult.Value;
+
+            Result<PercipioDevice> deviceResult;
+            if (!string.IsNullOrWhiteSpace(DeviceIP))
             {
-                networkInterface = iface;
-                break;
-            }
-        }
-
-        if (networkInterface == null)
-            return Result.Fail("No network interface available. Please connect to a network.");
-
-        // Open interface
-        var openIfaceResult = PercipioSDK.OpenInterface(networkInterface.Id);
-        if (!openIfaceResult.IsSuccess)
-            return Result.Fail($"Failed to open interface: {openIfaceResult.Error}");
-
-        _interface = openIfaceResult.Value;
-
-        // Open device - either by IP or by discovery
-        Result<PercipioDevice> deviceResult;
-
-        if (!string.IsNullOrWhiteSpace(DeviceIP))
-        {
-            deviceResult = PercipioSDK.OpenDeviceWithIP(_interface!, DeviceIP);
-        }
-        else
-        {
-            // Discover devices
-            var devicesResult = PercipioSDK.GetDevices(_interface!);
-            if (!devicesResult.IsSuccess)
-                return Result.Fail($"Failed to discover devices: {devicesResult.Error}");
-
-            var devices = devicesResult.Value;
-            if (devices == null || devices.Count == 0)
-                return Result.Fail("No Percipio devices found. Please check camera connection.");
-
-            deviceResult = PercipioSDK.OpenDevice(_interface!, devices[0].Id);
-        }
-
-        if (!deviceResult.IsSuccess)
-            return Result.Fail($"Failed to open device: {deviceResult.Error}");
-
-        _device = deviceResult.Value;
-        _connectionEstablished = true;
-
-        // Configure enabled components
-        var availableComponentsResult = _device!.GetComponentIds();
-        if (!availableComponentsResult.IsSuccess)
-            return Result.Fail($"Failed to get components: {availableComponentsResult.Error}");
-
-        var availableComponents = availableComponentsResult.Value;
-        var componentsToEnable = TY_COMPONENT_ID.DEVICE;
-
-        if (EnableDepth && availableComponents.HasFlag(TY_COMPONENT_ID.DEPTH_CAM))
-            componentsToEnable |= TY_COMPONENT_ID.DEPTH_CAM;
-
-        if (EnableColor && availableComponents.HasFlag(TY_COMPONENT_ID.RGB_CAM_LEFT))
-            componentsToEnable |= TY_COMPONENT_ID.RGB_CAM_LEFT;
-
-        if (EnableIR && availableComponents.HasFlag(TY_COMPONENT_ID.IR_CAM_LEFT))
-            componentsToEnable |= TY_COMPONENT_ID.IR_CAM_LEFT;
-
-        var enableResult = _device.EnableComponent(componentsToEnable);
-        if (!enableResult.IsSuccess)
-            return Result.Fail($"Failed to enable components: {enableResult.Error}");
-
-        // Set exposure and gain
-        _device.SetExposure(ExposureTime);
-        _device.SetGain(Gain);
-
-        // Get calibration info for point cloud generation
-        if (EnableDepth)
-        {
-            var calibResult = _device.GetCalibrationInfo(TY_COMPONENT_ID.DEPTH_CAM);
-            if (calibResult.IsSuccess)
-            {
-                _depthCalibInfo = calibResult.Value;
-                _calibrationError = null;
+                deviceResult = PercipioSDK.OpenDeviceWithIP(_interface!, DeviceIP);
             }
             else
             {
-                _depthCalibInfo = null;
-                _calibrationError = calibResult.Error;
+                var devicesResult = PercipioSDK.GetDevices(_interface!);
+                if (!devicesResult.IsSuccess)
+                    return FailConnection($"Failed to discover devices: {devicesResult.Error}");
+
+                var devices = devicesResult.Value;
+                if (devices is null || devices.Count == 0)
+                    return FailConnection("No Percipio devices found. Please check camera connection.");
+
+                deviceResult = PercipioSDK.OpenDevice(_interface!, devices[0].Id);
             }
+
+            if (!deviceResult.IsSuccess)
+                return FailConnection($"Failed to open device: {deviceResult.Error}");
+
+            _device = deviceResult.Value;
+            if (_device is null)
+                return FailConnection("Percipio SDK returned an empty device handle.");
+
+            var availableComponentsResult = _device.GetComponentIds();
+            if (!availableComponentsResult.IsSuccess)
+                return FailConnection($"Failed to get components: {availableComponentsResult.Error}");
+
+            var enabledComponentsResult = _device.GetEnabledComponents();
+            if (!enabledComponentsResult.IsSuccess)
+                return FailConnection($"Failed to get enabled components: {enabledComponentsResult.Error}");
+
+            var enabledComponents = enabledComponentsResult.Value & ~TY_COMPONENT_ID.DEVICE;
+            if (enabledComponents != 0)
+            {
+                var disableResult = _device.DisableComponent(enabledComponents);
+                if (!disableResult.IsSuccess)
+                    return FailConnection($"Failed to disable existing components: {disableResult.Error}");
+            }
+
+            var availableComponents = availableComponentsResult.Value;
+            var componentsToEnable = (TY_COMPONENT_ID)0;
+            if (EnableDepth && availableComponents.HasFlag(TY_COMPONENT_ID.DEPTH_CAM))
+                componentsToEnable |= TY_COMPONENT_ID.DEPTH_CAM;
+            if (EnableColor && availableComponents.HasFlag(TY_COMPONENT_ID.RGB_CAM_LEFT))
+                componentsToEnable |= TY_COMPONENT_ID.RGB_CAM_LEFT;
+            if (EnableIR && availableComponents.HasFlag(TY_COMPONENT_ID.IR_CAM_LEFT))
+                componentsToEnable |= TY_COMPONENT_ID.IR_CAM_LEFT;
+            if (componentsToEnable == 0)
+                return FailConnection("No enabled depth, color, or IR component is available on the camera.");
+
+            var enableResult = _device.EnableComponent(componentsToEnable);
+            if (!enableResult.IsSuccess)
+                return FailConnection($"Failed to enable components: {enableResult.Error}");
+
+            var triggerResult = _device.SetFreeRunMode();
+            if (!triggerResult.IsSuccess)
+                return FailConnection(triggerResult.Error);
+
+            _ = _device.SetExposure(ExposureTime);
+            _ = _device.SetGain(Gain);
+
+            if (EnableDepth)
+            {
+                _scaleUnitError = null;
+                var scaleResult = _device.GetDepthScaleUnit();
+                if (scaleResult.IsSuccess)
+                    _depthScaleUnit = scaleResult.Value;
+                else
+                    _scaleUnitError = scaleResult.Error;
+
+                var calibResult = _device.GetCalibrationInfo(TY_COMPONENT_ID.DEPTH_CAM);
+                if (calibResult.IsSuccess)
+                {
+                    _depthCalibInfo = calibResult.Value;
+                    _calibrationError = null;
+                }
+                else
+                {
+                    _depthCalibInfo = null;
+                    _calibrationError = calibResult.Error;
+                }
+            }
+
+            var startResult = _device.StartCapture();
+            if (!startResult.IsSuccess)
+                return FailConnection($"Failed to start capture: {startResult.Error}");
+
+            _connectionEstablished = true;
+            return Result.Ok();
         }
+        catch (Exception ex)
+        {
+            return FailConnection($"Percipio SDK connection failed: {ex.Message}");
+        }
+    }
 
-        // Start capture
-        var startResult = _device.StartCapture();
-        if (!startResult.IsSuccess)
-            return Result.Fail($"Failed to start capture: {startResult.Error}");
+    private Result FailConnection(string error)
+    {
+        Disconnect();
+        return Result.Fail(error);
+    }
 
-        return Result.Ok();
+    private PercipioInterfaceInfo? SelectNetworkInterface(IReadOnlyList<PercipioInterfaceInfo> interfaces)
+    {
+        var networkInterfaces = interfaces.Where(static iface => iface.IsNetwork).ToList();
+        if (networkInterfaces.Count == 0)
+            return null;
+
+        if (!IPAddress.TryParse(DeviceIP, out var deviceAddress))
+            return networkInterfaces[0];
+
+        return networkInterfaces.FirstOrDefault(iface =>
+        {
+            if (!IPAddress.TryParse(iface.IpAddress, out var interfaceAddress))
+                return false;
+            var deviceBytes = deviceAddress.GetAddressBytes();
+            var interfaceBytes = interfaceAddress.GetAddressBytes();
+            return deviceBytes.Length == 4 && interfaceBytes.Length == 4 &&
+                   deviceBytes[0] == interfaceBytes[0] && deviceBytes[1] == interfaceBytes[1];
+        }) ?? networkInterfaces[0];
     }
 
     /// <summary>
@@ -249,6 +292,9 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         _depthCalibInfo = null;
         _calibrationError = null;
         _calibrationWarningLogged = false;
+        _selectedInterfaceIp = null;
+        _depthScaleUnit = 0.001f;
+        _scaleUnitError = null;
 
         _interface?.Dispose();
         _interface = null;
@@ -350,21 +396,34 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     private async Task RunContinuousCaptureAsync(INodeExecutionContext context, CancellationToken cancellationToken)
     {
         var publisher = context.LivePointCloudSink as ILivePointCloudPublisher;
-        publisher?.BeginExternalPointCloudStream();
+        var streamStarted = false;
 
         try
         {
+            publisher?.BeginExternalPointCloudStream();
+            streamStarted = publisher is not null;
+            context.LogInfo("Percipio 节点开始连续采集。");
+
             while (!cancellationToken.IsCancellationRequested)
             {
-                if (await CaptureFrameAsync(context, publisher, cancellationToken).ConfigureAwait(false))
-                    continue;
+                try
+                {
+                    if (await CaptureFrameAsync(context, publisher, cancellationToken).ConfigureAwait(false))
+                        continue;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    context.LogError($"Percipio 连续采集异常: {ex.Message}");
+                    Disconnect();
+                }
 
                 if (cancellationToken.IsCancellationRequested)
                     break;
 
-                // Keep a live session alive across transient SDK/network failures. The next
-                // iteration reconnects when connection setup failed and retries frame fetches
-                // when an established device temporarily stops delivering frames.
                 await Task.Delay(ContinuousRetryDelayMs, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -372,9 +431,24 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         {
             // Cancellation is the normal way to stop a live acquisition session.
         }
+        catch (Exception ex)
+        {
+            context.LogError($"Percipio 连续采集任务异常: {ex.Message}");
+            Disconnect();
+        }
         finally
         {
-            publisher?.EndExternalPointCloudStream();
+            try
+            {
+                if (streamStarted)
+                    publisher!.EndExternalPointCloudStream();
+            }
+            catch (Exception ex)
+            {
+                context.LogError($"3D 点云流结束失败: {ex.Message}");
+            }
+
+            context.LogInfo($"Percipio 连续采集结束，共收到 {_capturedFrameCount} 帧。");
             lock (_continuousCaptureGate)
             {
                 _continuousCaptureCts?.Dispose();
@@ -394,31 +468,55 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
 
         if (_device == null && !_connectionEstablished)
         {
+            context.LogInfo($"正在连接 Percipio 相机，IP={DeviceIP ?? "未指定"}。");
             var connectResult = Connect();
             if (!connectResult.IsSuccess)
             {
-                context.LogError($"Failed to connect to camera: {connectResult.Error}");
+                context.LogError($"Percipio 相机连接失败: {connectResult.Error}");
                 return false;
             }
+
+            context.LogInfo($"Percipio 相机连接成功，接口 IP={_selectedInterfaceIp ?? "未知"}，设备 IP={DeviceIP ?? "自动发现"}。");
+            if (_scaleUnitError is not null)
+                context.LogWarning($"未读取深度尺度，使用默认 0.001: {_scaleUnitError}");
         }
 
-        var frameResult = FetchFrameOverride is not null
-            ? await FetchFrameOverride(TimeoutMs, cancellationToken).ConfigureAwait(false)
-            : await FetchFrameWithCancellationAsync(_device!, TimeoutMs, cancellationToken).ConfigureAwait(false);
-
-        if (cancellationToken.IsCancellationRequested)
+        Result<PercipioFrame> frameResult;
+        try
+        {
+            frameResult = FetchFrameOverride is not null
+                ? await FetchFrameOverride(TimeoutMs, cancellationToken).ConfigureAwait(false)
+                : await FetchFrameWithCancellationAsync(_device!, TimeoutMs, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
             return false;
+        }
+        catch (Exception ex)
+        {
+            context.LogError($"Percipio 取帧调用异常: {ex.Message}");
+            Disconnect();
+            return false;
+        }
 
         if (!frameResult.IsSuccess)
         {
-            context.LogError($"Failed to capture frame: {frameResult.Error}");
+            context.LogError($"Percipio 取帧失败: {frameResult.Error}");
+            Disconnect();
             return false;
         }
 
         var frame = frameResult.Value;
         if (frame == null)
         {
-            context.LogError("Frame capture returned null.");
+            context.LogError("Percipio 取帧返回空帧。");
+            Disconnect();
+            return false;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            frame.Dispose();
             return false;
         }
 
@@ -455,9 +553,12 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
             {
                 var pointCloud = GeneratePointCloud(frame, _depthCalibInfo.Value);
                 if (pointCloud is not null)
+                {
                     publisher.PublishExternalPointCloud(pointCloud);
+                    context.LogInfo($"Percipio 发布点云，点数={pointCloud.Count}。");
+                }
                 else
-                    context.LogWarning("Point cloud generation failed.");
+                    context.LogWarning("Percipio 点云生成失败。");
             }
             else if (_calibrationError is not null && !_calibrationWarningLogged)
             {
@@ -465,8 +566,19 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
                 _calibrationWarningLogged = true;
             }
 
-            context.LogInfo($"Frame captured: {frame.ImageCount} images, timestamp={frame.Timestamp}");
+            _capturedFrameCount++;
+            context.LogInfo($"Percipio 收到帧，图像数={frame.ImageCount}，时间戳={frame.Timestamp}。");
             return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            context.LogError($"Percipio 帧处理失败: {ex.Message}");
+            Disconnect();
+            return false;
         }
         finally
         {
@@ -502,7 +614,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     /// <param name="frame">The captured frame containing depth data.</param>
     /// <param name="calibInfo">The camera calibration information.</param>
     /// <returns>The generated point cloud, or null if generation failed.</returns>
-    private static PointCloud? GeneratePointCloud(PercipioFrame frame, TY_CAMERA_CALIB_INFO calibInfo)
+    private PointCloud? GeneratePointCloud(PercipioFrame frame, TY_CAMERA_CALIB_INFO calibInfo)
     {
         // Get depth image dimensions
         var depthImage = frame.GetDepthImage();
@@ -540,8 +652,8 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
 
         try
         {
-            // Use scale_unit = 0.001f to convert from mm to meters
-            const float scaleUnit = 0.001f;
+            // Use the scale unit reported by the camera (usually millimeters to meters).
+            var scaleUnit = _depthScaleUnit > 0f ? _depthScaleUnit : 0.001f;
 
             var status = TYApi.TYMapDepthImageToPoint3d(
                 ref calibInfo,

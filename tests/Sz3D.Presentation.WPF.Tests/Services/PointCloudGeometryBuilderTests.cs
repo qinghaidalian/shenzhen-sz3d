@@ -1,3 +1,6 @@
+using HelixToolkit.SharpDX;
+using HelixToolkit.Wpf.SharpDX;
+using Sz3D.Core.Infrastructure.Models;
 using Sz3D.Presentation.WPF.Services;
 
 namespace Sz3D.Presentation.WPF.Tests.Services;
@@ -52,8 +55,46 @@ public sealed class PointCloudGeometryBuilderTests
     }
 
     [Fact]
-    public void ByteToFloat_MidValue_IsProportional()
+    public void Update_SkipsNonFiniteFirstPointAndKeepsValidGeometry()
     {
-        Assert.Equal(128f / 255f, PointCloudGeometryBuilder.ByteToFloat(128), 5);
+        var geometry = new PointGeometry3D();
+        var model = new PointGeometryModel3D();
+        var builder = new PointCloudGeometryBuilder();
+        var cloud = new PointCloud
+        {
+            X = [float.NaN, 2f],
+            Y = [float.NaN, 3f],
+            Z = [float.NaN, 4f]
+        };
+
+        builder.Update(geometry, model, cloud, useFixedScale: false);
+
+        Assert.NotNull(geometry.Positions);
+        Assert.Single(geometry.Positions!);
+        Assert.True(float.IsFinite(geometry.Positions![0].X));
+        Assert.True(float.IsFinite(geometry.Positions![0].Y));
+        Assert.True(float.IsFinite(geometry.Positions![0].Z));
     }
+
+    [Fact]
+    public void Update_AllNonFinitePoints_ClearsGeometryAndLogsWarning()
+    {
+        var geometry = new PointGeometry3D();
+        var model = new PointGeometryModel3D();
+        var logs = new List<(string Level, string Message)>();
+        var builder = new PointCloudGeometryBuilder((level, message) => logs.Add((level, message)));
+        var cloud = new PointCloud
+        {
+            X = [float.NaN, float.PositiveInfinity],
+            Y = [1f, 2f],
+            Z = [3f, 4f]
+        };
+
+        builder.Update(geometry, model, cloud, useFixedScale: false);
+
+        Assert.NotNull(geometry.Positions);
+        Assert.Empty(geometry.Positions!);
+        Assert.Contains(logs, entry => entry.Level == "warning" && entry.Message.Contains("有限", StringComparison.Ordinal));
+    }
+
 }

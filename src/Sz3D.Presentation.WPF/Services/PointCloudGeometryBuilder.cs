@@ -34,6 +34,7 @@ public sealed class PointCloudGeometryBuilder
     private float _fixedMinX, _fixedMinY, _fixedMinZ, _fixedScale;
 
     private bool _loggedColorFallback;
+    private bool _loggedInvalidPointCloud;
 
     /// <summary>以可选日志委托构造。</summary>
     /// <param name="log">日志回调 <c>(level, message)</c>，用于逐点颜色回退等告警；可为 <c>null</c>。</param>
@@ -57,16 +58,40 @@ public sealed class PointCloudGeometryBuilder
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(cloud);
 
-        var count = cloud.Count;
+        var count = Math.Min(cloud.Count, Math.Min(cloud.Y.Length, cloud.Z.Length));
         if (count == 0)
         {
-            // 清空：赋空集合触发刷新。
             _positions = [];
             _colors = [];
+            _hasFixedScale = false;
             geometry.Positions = _positions;
             geometry.Colors = null;
             return;
         }
+
+        var validIndices = new List<int>(count);
+        for (var i = 0; i < count; i++)
+        {
+            if (float.IsFinite(cloud.X[i]) && float.IsFinite(cloud.Y[i]) && float.IsFinite(cloud.Z[i]))
+                validIndices.Add(i);
+        }
+
+        if (validIndices.Count == 0)
+        {
+            _positions = [];
+            _colors = [];
+            _hasFixedScale = false;
+            geometry.Positions = _positions;
+            geometry.Colors = null;
+            if (!_loggedInvalidPointCloud)
+            {
+                _loggedInvalidPointCloud = true;
+                _log?.Invoke("warning", "点云不包含有限的 XYZ 坐标，已清空 3D 视图");
+            }
+            return;
+        }
+
+        var validCount = validIndices.Count;
 
         // 归一化系数（固定或单帧）。
         float minX, minY, minZ, scale;
@@ -76,7 +101,7 @@ public sealed class PointCloudGeometryBuilder
         }
         else
         {
-            (minX, minY, minZ, scale) = ComputeNormalization(cloud.X, cloud.Y, cloud.Z, count);
+            (minX, minY, minZ, scale) = ComputeNormalization(cloud, validIndices);
             if (useFixedScale)
             {
                 _fixedMinX = minX; _fixedMinY = minY; _fixedMinZ = minZ; _fixedScale = scale;
@@ -85,20 +110,21 @@ public sealed class PointCloudGeometryBuilder
         }
 
         // 位置缓冲：容量不足（首帧/点数变化）时重建，否则原地覆写并经重建触发刷新。
-        var positionsCountChanged = _positions.Count != count;
+        var positionsCountChanged = _positions.Count != validCount;
         if (positionsCountChanged)
-            _positions = new Vector3Collection(count);
+            _positions = new Vector3Collection(validCount);
 
-        for (var i = 0; i < count; i++)
+        for (var positionIndex = 0; positionIndex < validCount; positionIndex++)
         {
-            var x = (cloud.X[i] - minX) * scale + NormalizedMin;
-            var y = (cloud.Y[i] - minY) * scale + NormalizedMin;
-            var z = (cloud.Z[i] - minZ) * scale + NormalizedMin;
+            var sourceIndex = validIndices[positionIndex];
+            var x = (cloud.X[sourceIndex] - minX) * scale + NormalizedMin;
+            var y = (cloud.Y[sourceIndex] - minY) * scale + NormalizedMin;
+            var z = (cloud.Z[sourceIndex] - minZ) * scale + NormalizedMin;
             var p = new Vector3(x, y, z);
             if (positionsCountChanged)
                 _positions.Add(p);
             else
-                _positions[i] = p;
+                _positions[positionIndex] = p;
         }
 
         // 逐点颜色守卫：R/G/B 均非空且长度均 >= Count 才走逐点色，否则单色回退。
@@ -111,17 +137,18 @@ public sealed class PointCloudGeometryBuilder
             var cr = cloud.R!;
             var cg = cloud.G!;
             var cb = cloud.B!;
-            var colorsCountChanged = _colors.Count != count;
+            var colorsCountChanged = _colors.Count != validCount;
             if (colorsCountChanged)
-                _colors = new Color4Collection(count);
+                _colors = new Color4Collection(validCount);
 
-            for (var i = 0; i < count; i++)
+            for (var colorIndex = 0; colorIndex < validCount; colorIndex++)
             {
-                var c = new Color4(cr[i] / 255f, cg[i] / 255f, cb[i] / 255f, 1f);
+                var sourceIndex = validIndices[colorIndex];
+                var c = new Color4(cr[sourceIndex] / 255f, cg[sourceIndex] / 255f, cb[sourceIndex] / 255f, 1f);
                 if (colorsCountChanged)
                     _colors.Add(c);
                 else
-                    _colors[i] = c;
+                    _colors[colorIndex] = c;
             }
             geometry.Colors = _colors;
         }
@@ -140,6 +167,31 @@ public sealed class PointCloudGeometryBuilder
         // 「重新指派 Positions 引用」兜底确保变更通知生效（引用翻转必然触发）。
         geometry.UpdateVertices();
         geometry.Positions = _positions;
+    }
+
+    private static (float MinX, float MinY, float MinZ, float Scale) ComputeNormalization(
+        PointCloud cloud,
+        IReadOnlyList<int> validIndices)
+    {
+        var first = validIndices[0];
+        var minX = cloud.X[first];
+        var maxX = minX;
+        var minY = cloud.Y[first];
+        var maxY = minY;
+        var minZ = cloud.Z[first];
+        var maxZ = minZ;
+
+        for (var i = 1; i < validIndices.Count; i++)
+        {
+            var index = validIndices[i];
+            if (cloud.X[index] < minX) minX = cloud.X[index]; else if (cloud.X[index] > maxX) maxX = cloud.X[index];
+            if (cloud.Y[index] < minY) minY = cloud.Y[index]; else if (cloud.Y[index] > maxY) maxY = cloud.Y[index];
+            if (cloud.Z[index] < minZ) minZ = cloud.Z[index]; else if (cloud.Z[index] > maxZ) maxZ = cloud.Z[index];
+        }
+
+        var span = MathF.Max(MathF.Max(maxX - minX, maxY - minY), maxZ - minZ);
+        if (span <= 1e-6f) span = 1f;
+        return (minX, minY, minZ, NormalizedSpan / span);
     }
 
     /// <summary>
