@@ -59,6 +59,33 @@ public sealed class MainViewModelRunGuardTests
         Assert.True(node.Canceled);
     }
 
+    [Fact]
+    public async Task StopAndResourceRelease_RequestNodeOwnedSessionStop()
+    {
+        var vm = new MainViewModel(new FakeFileDialogService());
+        var node = new SessionControlledNode();
+        vm.Editor.AddOperator(new OperatorDescriptor("test:SessionControlled", "Test", "Session", "", false, () => node), new Point());
+
+        await vm.RunGraphAsync();
+        vm.StopCommand.Execute(null);
+        vm.ReleaseLiveResources();
+
+        Assert.Equal(3, node.StopRequests);
+    }
+
+    private sealed class SessionControlledNode : NodeBase, IExecutionSessionController
+    {
+        public int StopRequests { get; private set; }
+
+        public override IReadOnlyList<PortDescriptor> InputPorts => [];
+        public override IReadOnlyList<PortDescriptor> OutputPorts => [];
+
+        public void RequestStop() => StopRequests++;
+
+        public override Task ExecuteAsync(INodeExecutionContext context, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+    }
+
     /// <summary>
     /// 测试专用节点：验证主窗口 Stop 命令把取消信号传递到节点执行。
     /// </summary>

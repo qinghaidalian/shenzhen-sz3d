@@ -144,8 +144,16 @@ public sealed class NodeEditorViewModel : ViewModelBase
     private ILivePointCloudSink? _livePointCloudSink;
     private CancellationTokenSource? _executionCts;
 
-    /// <summary>取消当前图执行及其节点拥有的后台采集会话。</summary>
-    public void StopExecution() => _executionCts?.Cancel();
+    /// <summary>取消当前图执行并请求其节点停止拥有的后台采集会话，不等待后台任务。</summary>
+    public void StopExecution()
+    {
+        _executionCts?.Cancel();
+        foreach (var node in Nodes)
+        {
+            if (node.Model.Instance is IExecutionSessionController controller)
+                controller.RequestStop();
+        }
+    }
 
     /// <summary>注入实时帧接收器，供执行时透传给采集节点的 <see cref="INodeExecutionContext"/>。</summary>
     /// <param name="sink">实时帧接收器实现（UI 侧服务）。</param>
@@ -436,6 +444,7 @@ public sealed class NodeEditorViewModel : ViewModelBase
     /// <summary>删除指定节点及其关联连线。</summary>
     public void DeleteNode(NodeViewModel vm)
     {
+        StopExecution();
         _graph.RemoveNode(vm.Model.Id);
         Nodes.Remove(vm);
         Items.Remove(vm);
@@ -622,6 +631,7 @@ public sealed class NodeEditorViewModel : ViewModelBase
     /// <summary>运行整张算子图；log 回调用于把节点日志写入日志视图。</summary>
     public async Task ExecuteAsync(Action<string, string> log)
     {
+        StopExecution();
         var executionCts = new CancellationTokenSource();
         var previousCts = Interlocked.Exchange(ref _executionCts, executionCts);
         if (previousCts is not null)

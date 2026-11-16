@@ -15,7 +15,7 @@ namespace Sz3D.Plugins.Percipio.Nodes;
 /// </summary>
 [NodeType(Category = "Cameras", Name = "Percipio Camera",
     Description = "图漾 3D 相机采集节点")]
-public sealed class PercipioCameraNode : NodeBase, IDisposable
+public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessionController
 {
     #region Parameters
 
@@ -385,25 +385,40 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
                 return;
 
             _continuousCaptureCts?.Dispose();
-            _continuousCaptureCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var loopToken = _continuousCaptureCts.Token;
-            _continuousCaptureTask = Task.Run(
-                () => RunContinuousCaptureAsync(context, loopToken),
-                loopToken);
+            var sessionCts = new CancellationTokenSource();
+            _continuousCaptureCts = sessionCts;
+            var publisher = context.LivePointCloudSink as ILivePointCloudPublisher;
+            var streamStarted = false;
+            try
+            {
+                // Register the external stream before scheduling the loop. ExecuteAsync may return
+                // immediately, but the publisher must already accept the first background frame.
+                publisher?.BeginExternalPointCloudStream();
+                streamStarted = publisher is not null;
+                context.LogInfo("Percipio 节点开始连续采集。");
+                _continuousCaptureTask = Task.Run(
+                    () => RunContinuousCaptureAsync(context, publisher, streamStarted, sessionCts.Token),
+                    CancellationToken.None);
+            }
+            catch
+            {
+                _continuousCaptureCts = null;
+                sessionCts.Dispose();
+                if (streamStarted)
+                    publisher!.EndExternalPointCloudStream();
+                throw;
+            }
         }
     }
 
-    private async Task RunContinuousCaptureAsync(INodeExecutionContext context, CancellationToken cancellationToken)
+    private async Task RunContinuousCaptureAsync(
+        INodeExecutionContext context,
+        ILivePointCloudPublisher? publisher,
+        bool streamStarted,
+        CancellationToken cancellationToken)
     {
-        var publisher = context.LivePointCloudSink as ILivePointCloudPublisher;
-        var streamStarted = false;
-
         try
         {
-            publisher?.BeginExternalPointCloudStream();
-            streamStarted = publisher is not null;
-            context.LogInfo("Percipio 节点开始连续采集。");
-
             while (!cancellationToken.IsCancellationRequested)
             {
                 try
@@ -448,6 +463,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
                 context.LogError($"3D 点云流结束失败: {ex.Message}");
             }
 
+            Disconnect();
             context.LogInfo($"Percipio 连续采集结束，共收到 {_capturedFrameCount} 帧。");
             lock (_continuousCaptureGate)
             {
@@ -590,6 +606,13 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         {
             frame.Dispose();
         }
+    }
+
+    /// <summary>Requests the node-owned continuous capture session to stop without waiting.</summary>
+    public void RequestStop()
+    {
+        lock (_continuousCaptureGate)
+            _continuousCaptureCts?.Cancel();
     }
 
     private async Task StopContinuousCaptureAsync()
@@ -754,12 +777,33 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
 
     #region Cleanup
 
+    /// <summary>Requests capture cancellation and releases the device when the background task exits.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        StopContinuousCaptureAsync().GetAwaiter().GetResult();
-        Disconnect();
+        if (_disposed)
+            return;
+
         _disposed = true;
+        Task? task;
+        lock (_continuousCaptureGate)
+        {
+            task = _continuousCaptureTask;
+            _continuousCaptureCts?.Cancel();
+        }
+
+        if (task is null || task.IsCompleted)
+        {
+            Disconnect();
+            return;
+        }
+
+        // Clear/delete can run on the WPF thread. Continue cleanup after the capture task exits
+        // instead of synchronously waiting for an SDK fetch to return.
+        _ = task.ContinueWith(
+            _ => Disconnect(),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     #endregion

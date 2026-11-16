@@ -32,40 +32,29 @@ public sealed class PercipioCameraNodeTests
     }
 
     [Fact]
-    public async Task TriggerNotConnected_ExecutesContinuousCaptureUntilCanceled()
+    public async Task TriggerNotConnected_ExecuteReturnsWhileContinuousCaptureRemainsActive()
     {
-        using var cancellationSource = new CancellationTokenSource();
         var context = new FakeExecutionContext
         {
-            GetInputException = new InvalidOperationException("Trigger is not connected.")
+            GetInputException = new InvalidOperationException("输入端口 'Trigger' 没有数据。")
         };
-        var node = new PercipioCameraNode();
-        var connectCalls = 0;
-        var fetchCalls = 0;
-
-        node.ConnectOverride = () =>
+        var node = new PercipioCameraNode
         {
-            connectCalls++;
-            return Result.Ok();
-        };
-        node.FetchFrameOverride = (_, _) =>
-        {
-            fetchCalls++;
-            if (fetchCalls == 2)
-                cancellationSource.Cancel();
-
-            return Task.FromResult(Result<PercipioFrame>.Ok(new PercipioFrame(default)));
+            ConnectOverride = () => Result.Ok(),
+            FetchFrameOverride = (_, _) =>
+                Task.FromResult(Result<PercipioFrame>.Ok(new PercipioFrame(default)))
         };
 
-        await node.ExecuteAsync(context, cancellationSource.Token);
+        await node.ExecuteAsync(context, CancellationToken.None);
         var captureTask = node.ContinuousCaptureTask;
+
         Assert.NotNull(captureTask);
-        await captureTask!;
+        Assert.False(captureTask!.IsCompleted);
 
-        Assert.Equal(1, connectCalls);
-        Assert.Equal(2, fetchCalls);
+        node.RequestStop();
+        await captureTask;
+
         Assert.Empty(context.Errors);
-
         node.Dispose();
     }
 
@@ -118,7 +107,7 @@ public sealed class PercipioCameraNodeTests
     [Fact]
     public async Task ContinuousCapture_RetriesTransientFrameFailure()
     {
-        using var cancellationSource = new CancellationTokenSource();
+        var secondFetch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var context = new FakeExecutionContext
         {
             GetInputException = new InvalidOperationException("Trigger is not connected.")
@@ -134,14 +123,16 @@ public sealed class PercipioCameraNodeTests
             if (fetchCalls == 1)
                 return Task.FromResult(Result<PercipioFrame>.Fail("temporary frame failure"));
 
-            cancellationSource.Cancel();
+            secondFetch.TrySetResult();
             return Task.FromResult(Result<PercipioFrame>.Ok(new PercipioFrame(default)));
         };
 
-        await node.ExecuteAsync(context, cancellationSource.Token);
+        await node.ExecuteAsync(context, CancellationToken.None);
+        await secondFetch.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        node.RequestStop();
         await node.ContinuousCaptureTask!;
 
-        Assert.Equal(2, fetchCalls);
+        Assert.True(fetchCalls >= 2);
         Assert.Contains(context.Errors, message => message.Contains("temporary frame failure", StringComparison.Ordinal));
         node.Dispose();
     }
@@ -149,8 +140,8 @@ public sealed class PercipioCameraNodeTests
     [Fact]
     public async Task ContinuousCapture_LogsFetchExceptionAndEndsWithoutFaulting()
     {
-        using var cancellationSource = new CancellationTokenSource();
-        var publisher = new FakePointCloudPublisher(cancellationSource);
+        var exceptionSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var publisher = new FakePointCloudPublisher();
         var context = new FakeExecutionContext
         {
             GetInputException = new InvalidOperationException("Trigger is not connected."),
@@ -162,14 +153,14 @@ public sealed class PercipioCameraNodeTests
         };
         node.FetchFrameOverride = (_, _) =>
         {
-            cancellationSource.Cancel();
+            exceptionSeen.TrySetResult();
             throw new InvalidOperationException("SDK fetch failed");
         };
 
-        await node.ExecuteAsync(context, cancellationSource.Token);
-        var task = node.ContinuousCaptureTask;
-        Assert.NotNull(task);
-        await task!;
+        await node.ExecuteAsync(context, CancellationToken.None);
+        await exceptionSeen.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        node.RequestStop();
+        await node.ContinuousCaptureTask!;
 
         Assert.Contains(context.Errors, message => message.Contains("SDK fetch failed", StringComparison.Ordinal));
         Assert.Equal(1, publisher.BeginCount);
@@ -180,7 +171,7 @@ public sealed class PercipioCameraNodeTests
     [Fact]
     public async Task ContinuousCapture_RetriesConnectionAfterConnectionFailure()
     {
-        using var cancellationSource = new CancellationTokenSource();
+        var secondConnection = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var context = new FakeExecutionContext
         {
             GetInputException = new InvalidOperationException("Trigger is not connected.")
@@ -190,15 +181,18 @@ public sealed class PercipioCameraNodeTests
         node.ConnectOverride = () =>
         {
             connectCalls++;
-            return connectCalls == 1 ? Result.Fail("camera busy") : Result.Ok();
+            if (connectCalls == 1)
+                return Result.Fail("camera busy");
+
+            secondConnection.TrySetResult();
+            return Result.Ok();
         };
         node.FetchFrameOverride = (_, _) =>
-        {
-            cancellationSource.Cancel();
-            return Task.FromResult(Result<PercipioFrame>.Ok(new PercipioFrame(default)));
-        };
+            Task.FromResult(Result<PercipioFrame>.Ok(new PercipioFrame(default)));
 
-        await node.ExecuteAsync(context, cancellationSource.Token);
+        await node.ExecuteAsync(context, CancellationToken.None);
+        await secondConnection.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        node.RequestStop();
         await node.ContinuousCaptureTask!;
 
         Assert.Equal(2, connectCalls);
@@ -207,10 +201,10 @@ public sealed class PercipioCameraNodeTests
     }
 
     [Fact]
-    public async Task TriggerNotConnected_PublishesMappedPointCloudAndEndsStreamWhenCanceled()
+    public async Task TriggerNotConnected_PublishesMappedPointCloudAndEndsStreamWhenStopped()
     {
-        using var cancellationSource = new CancellationTokenSource();
-        var publisher = new FakePointCloudPublisher(cancellationSource);
+        var firstCloud = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var publisher = new FakePointCloudPublisher();
         var context = new FakeExecutionContext
         {
             GetInputException = new InvalidOperationException("Trigger is not connected."),
@@ -236,11 +230,20 @@ public sealed class PercipioCameraNodeTests
             Assert.Equal(1, height);
             return pointCloud;
         };
+        publisher.OnPublished = _ =>
+        {
+            firstCloud.TrySetResult();
+            node.RequestStop();
+        };
 
         try
         {
-            await node.ExecuteAsync(context, cancellationSource.Token);
-            await node.ContinuousCaptureTask!;
+            await node.ExecuteAsync(context, CancellationToken.None);
+            var captureTask = node.ContinuousCaptureTask;
+            Assert.NotNull(captureTask);
+            await firstCloud.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            node.RequestStop();
+            await captureTask!;
         }
         finally
         {
@@ -258,8 +261,8 @@ public sealed class PercipioCameraNodeTests
     [Fact]
     public async Task ContinuousCapture_DoesNotRetainImageOutputsAcrossFrames()
     {
-        using var cancellationSource = new CancellationTokenSource();
-        var publisher = new FakePointCloudPublisher(cancellationSource, stopAfter: 3);
+        var thirdCloud = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var publisher = new FakePointCloudPublisher();
         var context = new FakeExecutionContext
         {
             GetInputException = new InvalidOperationException("Trigger is not connected."),
@@ -272,6 +275,14 @@ public sealed class PercipioCameraNodeTests
             ConnectOverride = () => Result.Ok(),
             CalibrationInfoOverride = new TY_CAMERA_CALIB_INFO()
         };
+        publisher.OnPublished = count =>
+        {
+            if (count >= 3)
+            {
+                thirdCloud.TrySetResult();
+                node.RequestStop();
+            }
+        };
         node.FetchFrameOverride = (_, _) => Task.FromResult(
             Result<PercipioFrame>.Ok(CreateDepthFrame(() => Interlocked.Increment(ref releasedFrames))));
         PercipioCameraNode.PointCloudMapperOverride = (_, _, _, _) => new PointCloud
@@ -283,8 +294,12 @@ public sealed class PercipioCameraNodeTests
 
         try
         {
-            await node.ExecuteAsync(context, cancellationSource.Token);
-            await node.ContinuousCaptureTask!;
+            await node.ExecuteAsync(context, CancellationToken.None);
+            var captureTask = node.ContinuousCaptureTask;
+            Assert.NotNull(captureTask);
+            await thirdCloud.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            node.RequestStop();
+            await captureTask!;
         }
         finally
         {
@@ -332,13 +347,12 @@ public sealed class PercipioCameraNodeTests
         });
     }
 
-    private sealed class FakePointCloudPublisher(
-        CancellationTokenSource cancellationSource,
-        int stopAfter = 1)
+    private sealed class FakePointCloudPublisher
         : ILivePointCloudSink, ILivePointCloudPublisher
     {
         public int BeginCount { get; private set; }
         public int EndCount { get; private set; }
+        public Action<int>? OnPublished { get; set; }
         public List<PointCloud> PointClouds { get; } = [];
 
         public void StartPointCloudStream(int pointCount, double animationAmplitude, int randomSeed) =>
@@ -349,8 +363,7 @@ public sealed class PercipioCameraNodeTests
         public void PublishExternalPointCloud(PointCloud pointCloud)
         {
             PointClouds.Add(pointCloud);
-            if (PointClouds.Count >= stopAfter)
-                cancellationSource.Cancel();
+            OnPublished?.Invoke(PointClouds.Count);
         }
 
         public void EndExternalPointCloudStream() => EndCount++;

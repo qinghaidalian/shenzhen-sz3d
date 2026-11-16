@@ -204,6 +204,32 @@ public sealed class LivePointCloudServiceTests
         Assert.Contains(logs, entry => entry.Message.Contains("外部点云流已结束", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void StopAll_EndsExternalSessionAndDropsLateFrames()
+    {
+        var streamingStates = new List<bool>();
+        var logs = new List<string>();
+        var service = new LivePointCloudService(
+            streamingStates.Add,
+            (_, message) => logs.Add(message),
+            SyncMarshal,
+            loopFactory: null,
+            nowMs: () => 1000);
+        var received = new List<PointCloud>();
+        service.SetRenderer(received.Add);
+
+        service.BeginExternalPointCloudStream();
+        service.StopAll();
+        service.PublishExternalPointCloud(MakeCloud(2));
+        service.EndExternalPointCloudStream();
+
+        Assert.False(service.IsStreaming);
+        Assert.Equal([true, false], streamingStates);
+        Assert.Empty(received);
+        Assert.DoesNotContain(logs, message => message.Contains("外部点云流已结束", StringComparison.Ordinal));
+    }
+
+
     private static PointCloud MakeCloud(int count) => new()
     {
         X = new float[count],

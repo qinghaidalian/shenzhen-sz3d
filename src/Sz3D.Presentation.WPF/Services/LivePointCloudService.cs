@@ -30,6 +30,9 @@ public sealed class LivePointCloudService : ILivePointCloudSink, ILivePointCloud
     private CancellationTokenSource? _cts;
     private Task? _loop;
     private bool _externalStreaming;
+    private long _nextExternalSessionId;
+    private long _activeExternalSessionId;
+    private readonly AsyncLocal<long> _externalSessionId = new();
     private long _lastUiUpdateTicks;
     private bool _hasPushed;
 
@@ -113,6 +116,8 @@ public sealed class LivePointCloudService : ILivePointCloudSink, ILivePointCloud
             oldCts = _cts;
             _cts = null;
             _loop = null;
+            _activeExternalSessionId = ++_nextExternalSessionId;
+            _externalSessionId.Value = _activeExternalSessionId;
             _externalStreaming = true;
             _hasPushed = false;
         }
@@ -126,15 +131,19 @@ public sealed class LivePointCloudService : ILivePointCloudSink, ILivePointCloud
     public void PublishExternalPointCloud(PointCloud pointCloud)
     {
         ArgumentNullException.ThrowIfNull(pointCloud);
+        long sessionId;
         lock (_gate)
         {
-            if (!_externalStreaming)
+            if (!_externalStreaming ||
+                (_externalSessionId.Value != 0 && _externalSessionId.Value != _activeExternalSessionId))
                 return;
+
+            sessionId = _activeExternalSessionId;
             if (!_hasPushed)
                 LogMarshaled("info", $"3D 视图收到首帧相机点云，点数={pointCloud.Count}。");
         }
 
-        PushCloud(pointCloud);
+        PushExternalCloud(pointCloud, sessionId);
     }
 
     /// <summary>Ends a camera-owned point-cloud stream.</summary>
@@ -142,7 +151,12 @@ public sealed class LivePointCloudService : ILivePointCloudSink, ILivePointCloud
     {
         lock (_gate)
         {
+            if (!_externalStreaming ||
+                (_externalSessionId.Value != 0 && _externalSessionId.Value != _activeExternalSessionId))
+                return;
+
             _externalStreaming = false;
+            _activeExternalSessionId = 0;
         }
 
         LogMarshaled("info", "3D 相机外部点云流已结束。");
@@ -153,16 +167,20 @@ public sealed class LivePointCloudService : ILivePointCloudSink, ILivePointCloud
     public void StopAll()
     {
         CancellationTokenSource? cts;
+        var shouldNotify = false;
         lock (_gate)
         {
             cts = _cts;
             _cts = null;
             _loop = null;   // IsStreaming 当即变 false
+            shouldNotify = _externalStreaming || cts is not null;
             _externalStreaming = false;
+            _activeExternalSessionId = 0;
         }
 
         cts?.Cancel();      // 不在此 Wait
-        _marshal(() => _onStreamingChanged(false));
+        if (shouldNotify)
+            _marshal(() => _onStreamingChanged(false));
     }
 
     /// <summary>在锁内启动一路新点云流。</summary>
@@ -195,9 +213,20 @@ public sealed class LivePointCloudService : ILivePointCloudSink, ILivePointCloud
         _marshal(() => _onStreamingChanged(false));
     }
 
-    /// <summary>后台线程产出的一帧：限频 → 封送回 UI 线程更新 3D 视图。</summary>
-    private void PushCloud(PointCloud cloud)
+    /// <summary>后台线程产出的一帧模拟点云：限频后封送回 UI 线程。</summary>
+    private void PushCloud(PointCloud cloud) => PushCloudCore(cloud, sessionId: 0);
+
+    /// <summary>后台线程产出的一帧外部点云：再次核验会话，丢弃迟到帧。</summary>
+    private void PushExternalCloud(PointCloud cloud, long sessionId) => PushCloudCore(cloud, sessionId);
+
+    private void PushCloudCore(PointCloud cloud, long sessionId)
     {
+        lock (_gate)
+        {
+            if (sessionId != 0 && (!_externalStreaming || sessionId != _activeExternalSessionId))
+                return;
+        }
+
         var nowMs = _nowMs();
         if (_hasPushed && nowMs - _lastUiUpdateTicks < MinUiUpdateIntervalMs) return;   // 丢弃积压帧
 
