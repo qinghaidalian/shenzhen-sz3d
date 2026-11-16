@@ -350,7 +350,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         if (!trigger)
             return;
 
-        await CaptureFrameAsync(context, publisher: null, cancellationToken).ConfigureAwait(false);
+        await CaptureFrameAsync(context, publisher: null, cancellationToken, continuousCapture: false).ConfigureAwait(false);
     }
 
     private async Task StartContinuousCaptureAsync(
@@ -408,7 +408,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
             {
                 try
                 {
-                    if (await CaptureFrameAsync(context, publisher, cancellationToken).ConfigureAwait(false))
+                    if (await CaptureFrameAsync(context, publisher, cancellationToken, continuousCapture: true).ConfigureAwait(false))
                         continue;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -461,7 +461,8 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     private async Task<bool> CaptureFrameAsync(
         INodeExecutionContext context,
         ILivePointCloudPublisher? publisher,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool continuousCapture)
     {
         if (cancellationToken.IsCancellationRequested)
             return false;
@@ -522,31 +523,36 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
 
         try
         {
-            if (EnableDepth)
+            // Continuous capture publishes point clouds directly to the live sink. Do not retain
+            // cloned image Mats in the one-shot execution store, which has no per-frame owner.
+            if (!continuousCapture)
             {
-                var depthImage = frame.GetDepthImage();
-                if (depthImage != null)
-                    context.SetOutput("DepthImage", depthImage);
-                else
-                    context.LogWarning("Depth image not available in this frame.");
-            }
+                if (EnableDepth)
+                {
+                    var depthImage = frame.GetDepthImage();
+                    if (depthImage != null)
+                        context.SetOutput("DepthImage", depthImage);
+                    else
+                        context.LogWarning("Depth image not available in this frame.");
+                }
 
-            if (EnableColor)
-            {
-                var colorImage = frame.GetColorImage();
-                if (colorImage != null)
-                    context.SetOutput("ColorImage", colorImage);
-                else
-                    context.LogWarning("Color image not available in this frame.");
-            }
+                if (EnableColor)
+                {
+                    var colorImage = frame.GetColorImage();
+                    if (colorImage != null)
+                        context.SetOutput("ColorImage", colorImage);
+                    else
+                        context.LogWarning("Color image not available in this frame.");
+                }
 
-            if (EnableIR)
-            {
-                var irImage = frame.GetIRImage();
-                if (irImage != null)
-                    context.SetOutput("IRImage", irImage);
-                else
-                    context.LogWarning("IR image not available in this frame.");
+                if (EnableIR)
+                {
+                    var irImage = frame.GetIRImage();
+                    if (irImage != null)
+                        context.SetOutput("IRImage", irImage);
+                    else
+                        context.LogWarning("IR image not available in this frame.");
+                }
             }
 
             if (publisher is not null && EnableDepth && _depthCalibInfo.HasValue)

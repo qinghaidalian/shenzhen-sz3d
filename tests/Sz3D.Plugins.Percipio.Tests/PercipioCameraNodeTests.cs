@@ -252,11 +252,52 @@ public sealed class PercipioCameraNodeTests
         Assert.Equal(1, publisher.EndCount);
         Assert.Single(publisher.PointClouds);
         Assert.Same(pointCloud, publisher.PointClouds[0]);
-        Assert.Single(context.Outputs);
-        (context.Outputs["DepthImage"] as IDisposable)?.Dispose();
+        Assert.Empty(context.Outputs);
     }
 
-    private static PercipioFrame CreateDepthFrame()
+    [Fact]
+    public async Task ContinuousCapture_DoesNotRetainImageOutputsAcrossFrames()
+    {
+        using var cancellationSource = new CancellationTokenSource();
+        var publisher = new FakePointCloudPublisher(cancellationSource, stopAfter: 3);
+        var context = new FakeExecutionContext
+        {
+            GetInputException = new InvalidOperationException("Trigger is not connected."),
+            PointCloudSink = publisher
+        };
+        var releasedFrames = 0;
+        var node = new PercipioCameraNode
+        {
+            EnableColor = true,
+            ConnectOverride = () => Result.Ok(),
+            CalibrationInfoOverride = new TY_CAMERA_CALIB_INFO()
+        };
+        node.FetchFrameOverride = (_, _) => Task.FromResult(
+            Result<PercipioFrame>.Ok(CreateDepthFrame(() => Interlocked.Increment(ref releasedFrames))));
+        PercipioCameraNode.PointCloudMapperOverride = (_, _, _, _) => new PointCloud
+        {
+            X = [1f],
+            Y = [2f],
+            Z = [3f]
+        };
+
+        try
+        {
+            await node.ExecuteAsync(context, cancellationSource.Token);
+            await node.ContinuousCaptureTask!;
+        }
+        finally
+        {
+            PercipioCameraNode.PointCloudMapperOverride = null;
+            node.Dispose();
+        }
+
+        Assert.Equal(3, publisher.PointClouds.Count);
+        Assert.Equal(3, releasedFrames);
+        Assert.Empty(context.Outputs);
+    }
+
+    private static PercipioFrame CreateDepthFrame(Action? onReleased = null)
     {
         var buffer = Marshal.AllocHGlobal(sizeof(ushort) * 2);
         Marshal.WriteInt16(buffer, 0, 1000);
@@ -276,10 +317,16 @@ public sealed class PercipioCameraNodeTests
                 }
             ]
         };
-        return new PercipioFrame(frameData, () => Marshal.FreeHGlobal(buffer));
+        return new PercipioFrame(frameData, () =>
+        {
+            Marshal.FreeHGlobal(buffer);
+            onReleased?.Invoke();
+        });
     }
 
-    private sealed class FakePointCloudPublisher(CancellationTokenSource cancellationSource)
+    private sealed class FakePointCloudPublisher(
+        CancellationTokenSource cancellationSource,
+        int stopAfter = 1)
         : ILivePointCloudSink, ILivePointCloudPublisher
     {
         public int BeginCount { get; private set; }
@@ -294,7 +341,8 @@ public sealed class PercipioCameraNodeTests
         public void PublishExternalPointCloud(PointCloud pointCloud)
         {
             PointClouds.Add(pointCloud);
-            cancellationSource.Cancel();
+            if (PointClouds.Count >= stopAfter)
+                cancellationSource.Cancel();
         }
 
         public void EndExternalPointCloudStream() => EndCount++;
