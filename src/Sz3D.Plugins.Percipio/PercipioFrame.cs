@@ -11,11 +11,13 @@ namespace Sz3D.Plugins.Percipio;
 public sealed class PercipioFrame : IDisposable
 {
     private readonly TY_FRAME_DATA _frameData;
+    private Action? _releaseBuffer;
     private bool _disposed;
 
-    internal PercipioFrame(TY_FRAME_DATA frameData)
+    internal PercipioFrame(TY_FRAME_DATA frameData, Action? releaseBuffer = null)
     {
         _frameData = frameData;
+        _releaseBuffer = releaseBuffer;
         Timestamp = frameData.validCount > 0 && frameData.image[0].buffer != IntPtr.Zero
             ? frameData.image[0].timestamp
             : 0;
@@ -56,6 +58,30 @@ public sealed class PercipioFrame : IDisposable
             return null;
 
         return CreateMatFromImageData(imageData);
+    }
+
+    /// <summary>
+    /// Get the raw depth buffer pointer for point cloud generation.
+    /// </summary>
+    /// <returns>IntPtr to the depth buffer, or null if not available.</returns>
+    public IntPtr? GetDepthBuffer()
+    {
+        if (!TryFindImage(TY_COMPONENT_ID.DEPTH_CAM, out var imageData))
+            return null;
+
+        return imageData.buffer;
+    }
+
+    /// <summary>
+    /// Get the depth image dimensions.
+    /// </summary>
+    /// <returns>Tuple of (width, height) or null if depth not available.</returns>
+    public (int Width, int Height)? GetDepthDimensions()
+    {
+        if (!TryFindImage(TY_COMPONENT_ID.DEPTH_CAM, out var imageData))
+            return null;
+
+        return (imageData.width, imageData.height);
     }
 
     /// <summary>
@@ -180,8 +206,8 @@ public sealed class PercipioFrame : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        // Note: We don't free the frame buffer here - it's managed by PercipioDevice
         _disposed = true;
+        Interlocked.Exchange(ref _releaseBuffer, null)?.Invoke();
     }
 
     public override string ToString() => $"PercipioFrame: {ImageCount} images, timestamp={Timestamp}";

@@ -11,7 +11,7 @@ namespace Sz3D.Presentation.WPF.Services;
 /// 封送回 UI 线程更新 3D 视图。本服务不引用 SharpDX——仅转发线程中立的 <see cref="PointCloud"/>，
 /// SharpDX 转换由 View 层注入的 renderer 负责。
 /// </summary>
-public sealed class LivePointCloudService : ILivePointCloudSink
+public sealed class LivePointCloudService : ILivePointCloudSink, ILivePointCloudPublisher
 {
     /// <summary>生成侧目标帧率（源头限速）。</summary>
     private const int TargetFps = 15;
@@ -29,6 +29,7 @@ public sealed class LivePointCloudService : ILivePointCloudSink
     private Action<PointCloud>? _onLiveCloud;   // renderer，后设（View 层 UpdateLiveCloud）
     private CancellationTokenSource? _cts;
     private Task? _loop;
+    private bool _externalStreaming;
     private long _lastUiUpdateTicks;
     private bool _hasPushed;
 
@@ -75,7 +76,7 @@ public sealed class LivePointCloudService : ILivePointCloudSink
         get
         {
             lock (_gate)
-                return _loop is { IsCompleted: false };
+                return _externalStreaming || _loop is { IsCompleted: false };
         }
     }
 
@@ -103,6 +104,47 @@ public sealed class LivePointCloudService : ILivePointCloudSink
         }
     }
 
+    /// <summary>Begins a camera-owned point-cloud stream.</summary>
+    public void BeginExternalPointCloudStream()
+    {
+        CancellationTokenSource? oldCts;
+        lock (_gate)
+        {
+            oldCts = _cts;
+            _cts = null;
+            _loop = null;
+            _externalStreaming = true;
+            _hasPushed = false;
+        }
+
+        oldCts?.Cancel();
+        _marshal(() => _onStreamingChanged(true));
+    }
+
+    /// <summary>Publishes one point cloud from a camera-owned stream.</summary>
+    public void PublishExternalPointCloud(PointCloud pointCloud)
+    {
+        ArgumentNullException.ThrowIfNull(pointCloud);
+        lock (_gate)
+        {
+            if (!_externalStreaming)
+                return;
+        }
+
+        PushCloud(pointCloud);
+    }
+
+    /// <summary>Ends a camera-owned point-cloud stream.</summary>
+    public void EndExternalPointCloudStream()
+    {
+        lock (_gate)
+        {
+            _externalStreaming = false;
+        }
+
+        _marshal(() => _onStreamingChanged(false));
+    }
+
     /// <summary>停止全部点云流：取消并清空登记，非阻塞（不在调用线程等待后台任务结束）。可重入。</summary>
     public void StopAll()
     {
@@ -112,6 +154,7 @@ public sealed class LivePointCloudService : ILivePointCloudSink
             cts = _cts;
             _cts = null;
             _loop = null;   // IsStreaming 当即变 false
+            _externalStreaming = false;
         }
 
         cts?.Cancel();      // 不在此 Wait

@@ -236,13 +236,48 @@ public sealed class PercipioDevice : IDisposable
                 : Result<PercipioFrame>.Fail($"Failed to fetch frame: {TYApi.GetErrorString(status)}");
         }
 
-        // Re-enqueue the buffer
-        if (frameData.userBuffer != IntPtr.Zero)
-        {
-            TYApi.TYEnqueueBuffer(_handle, frameData.userBuffer, (uint)frameData.bufferSize);
-        }
+        return Result<PercipioFrame>.Ok(new PercipioFrame(
+            frameData,
+            frameData.userBuffer == IntPtr.Zero
+                ? null
+                : () => TYApi.TYEnqueueBuffer(_handle, frameData.userBuffer, (uint)frameData.bufferSize)));
+    }
 
-        return Result<PercipioFrame>.Ok(new PercipioFrame(frameData));
+    /// <summary>
+    /// Get the camera calibration information for a specific component.
+    /// </summary>
+    /// <param name="component">The component to get calibration for (e.g., TY_COMPONENT_ID.DEPTH_CAM).</param>
+    /// <returns>The calibration information or error.</returns>
+    public Result<TY_CAMERA_CALIB_INFO> GetCalibrationInfo(TY_COMPONENT_ID component)
+    {
+        ThrowIfDisposed();
+
+        // Allocate unmanaged memory for the struct
+        var structSize = Marshal.SizeOf(typeof(TY_CAMERA_CALIB_INFO));
+        var ptr = Marshal.AllocHGlobal(structSize);
+
+        try
+        {
+            var status = TYApi.TYGetStruct(
+                _handle,
+                component,
+                TY_FEATURE_ID.STRUCT_CAM_CALIB_DATA,
+                ptr,
+                (uint)structSize);
+
+            if (status != TY_STATUS.OK)
+            {
+                return Result<TY_CAMERA_CALIB_INFO>.Fail(
+                    $"Failed to get calibration info: {TYApi.GetErrorString(status)}");
+            }
+
+            var calibInfo = Marshal.PtrToStructure<TY_CAMERA_CALIB_INFO>(ptr);
+            return Result<TY_CAMERA_CALIB_INFO>.Ok(calibInfo);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(ptr);
+        }
     }
 
     private void ThrowIfDisposed()

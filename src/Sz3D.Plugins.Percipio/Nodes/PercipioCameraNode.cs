@@ -44,12 +44,6 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     public bool EnableIR { get; set; } = false;
 
     /// <summary>
-    /// Enable point cloud output from depth image.
-    /// </summary>
-    [NodeParameter(DisplayName = "启用点云", Description = "启用点云输出")]
-    public bool EnablePointCloud { get; set; } = true;
-
-    /// <summary>
     /// Frame capture timeout in milliseconds.
     /// </summary>
     [NodeParameter(DisplayName = "超时时间", Description = "帧捕获超时时间（毫秒）", Unit = "ms", Minimum = 100, Maximum = 30000)]
@@ -79,8 +73,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     [
         new PortDescriptor("DepthImage", typeof(Mat), PortDirection.Output),
         new PortDescriptor("ColorImage", typeof(Mat), PortDirection.Output),
-        new PortDescriptor("IRImage", typeof(Mat), PortDirection.Output),
-        new PortDescriptor("PointCloud", typeof(PointCloud), PortDirection.Output)
+        new PortDescriptor("IRImage", typeof(Mat), PortDirection.Output)
     ];
 
     #endregion
@@ -90,7 +83,18 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     private PercipioInterface? _interface;
     private PercipioDevice? _device;
     private TY_CAMERA_CALIB_INFO? _depthCalibInfo;
+    private string? _calibrationError;
+    private bool _calibrationWarningLogged;
+    private bool _connectionEstablished;
+    private readonly object _continuousCaptureGate = new();
+    private CancellationTokenSource? _continuousCaptureCts;
+    private Task? _continuousCaptureTask;
     private bool _disposed;
+
+    // Test seams keep runtime-path tests independent of the native SDK and hardware.
+    internal Func<Result>? ConnectOverride { get; set; }
+    internal Func<int, CancellationToken, Task<Result<PercipioFrame>>>? FetchFrameOverride { get; set; }
+    internal Task? ContinuousCaptureTask => _continuousCaptureTask;
 
     /// <summary>
     /// Gets whether the device is currently connected and capturing.
@@ -102,8 +106,16 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     /// </summary>
     public Result Connect()
     {
-        if (_device != null)
+        if (_device != null || _connectionEstablished)
             return Result.Ok();
+
+        if (ConnectOverride is not null)
+        {
+            var overrideResult = ConnectOverride();
+            if (overrideResult.IsSuccess)
+                _connectionEstablished = true;
+            return overrideResult;
+        }
 
         // Initialize SDK
         var initResult = PercipioSDK.Initialize();
@@ -165,6 +177,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
             return Result.Fail($"Failed to open device: {deviceResult.Error}");
 
         _device = deviceResult.Value;
+        _connectionEstablished = true;
 
         // Configure enabled components
         var availableComponentsResult = _device!.GetComponentIds();
@@ -192,17 +205,18 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         _device.SetGain(Gain);
 
         // Get calibration info for point cloud generation
-        if (EnableDepth && EnablePointCloud)
+        if (EnableDepth)
         {
             var calibResult = _device.GetCalibrationInfo(TY_COMPONENT_ID.DEPTH_CAM);
             if (calibResult.IsSuccess)
             {
                 _depthCalibInfo = calibResult.Value;
+                _calibrationError = null;
             }
             else
             {
-                // Log warning but continue - point cloud will be disabled
                 _depthCalibInfo = null;
+                _calibrationError = calibResult.Error;
             }
         }
 
@@ -222,7 +236,10 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         _device?.StopCapture();
         _device?.Dispose();
         _device = null;
+        _connectionEstablished = false;
         _depthCalibInfo = null;
+        _calibrationError = null;
+        _calibrationWarningLogged = false;
 
         _interface?.Dispose();
         _interface = null;
@@ -241,123 +258,204 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     internal static bool ShouldCapture(INodeExecutionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        return !TryReadTrigger(context, out var trigger) || trigger;
+    }
 
+    private static bool TryReadTrigger(INodeExecutionContext context, out bool trigger)
+    {
         try
         {
-            return context.GetInput<bool>("Trigger");
+            trigger = context.GetInput<bool>("Trigger");
+            return true;
         }
         catch (InvalidOperationException)
         {
-            // The execution context uses InvalidOperationException for an unconnected input.
-            return true;
+            trigger = true;
+            return false;
         }
         catch (KeyNotFoundException)
         {
-            // Preserve compatibility with contexts that report missing inputs this way.
-            return true;
+            trigger = true;
+            return false;
         }
     }
 
     public override async Task ExecuteAsync(INodeExecutionContext context, CancellationToken cancellationToken)
     {
-        // Check for trigger input (optional - if not connected, always capture)
-        if (!ShouldCapture(context))
+        ArgumentNullException.ThrowIfNull(context);
+
+        var triggerConnected = TryReadTrigger(context, out var trigger);
+        if (!triggerConnected)
+        {
+            StartContinuousCapture(context, cancellationToken);
+            return;
+        }
+
+        await StopContinuousCaptureAsync().ConfigureAwait(false);
+        if (!trigger)
             return;
 
-        // Ensure connected
-        if (_device == null)
+        await CaptureFrameAsync(context, publisher: null, cancellationToken).ConfigureAwait(false);
+    }
+
+    private void StartContinuousCapture(INodeExecutionContext context, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+            return;
+
+        lock (_continuousCaptureGate)
+        {
+            if (_continuousCaptureTask is { IsCompleted: false })
+                return;
+
+            _continuousCaptureCts?.Dispose();
+            _continuousCaptureCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var loopToken = _continuousCaptureCts.Token;
+            _continuousCaptureTask = Task.Run(
+                () => RunContinuousCaptureAsync(context, loopToken),
+                loopToken);
+        }
+    }
+
+    private async Task RunContinuousCaptureAsync(INodeExecutionContext context, CancellationToken cancellationToken)
+    {
+        var publisher = context.LivePointCloudSink as ILivePointCloudPublisher;
+        publisher?.BeginExternalPointCloudStream();
+
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                if (!await CaptureFrameAsync(context, publisher, cancellationToken).ConfigureAwait(false))
+                    break;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Cancellation is the normal way to stop a live acquisition session.
+        }
+        finally
+        {
+            publisher?.EndExternalPointCloudStream();
+            lock (_continuousCaptureGate)
+            {
+                _continuousCaptureCts?.Dispose();
+                _continuousCaptureCts = null;
+                _continuousCaptureTask = null;
+            }
+        }
+    }
+
+    private async Task<bool> CaptureFrameAsync(
+        INodeExecutionContext context,
+        ILivePointCloudPublisher? publisher,
+        CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+            return false;
+
+        if (_device == null && !_connectionEstablished)
         {
             var connectResult = Connect();
             if (!connectResult.IsSuccess)
             {
                 context.LogError($"Failed to connect to camera: {connectResult.Error}");
-                return;
+                return false;
             }
         }
 
-        // Capture frame with cancellation support
-        // Use a shorter timeout in a loop to check for cancellation
-        var frameResult = await FetchFrameWithCancellationAsync(_device!, TimeoutMs, cancellationToken);
-        
+        var frameResult = FetchFrameOverride is not null
+            ? await FetchFrameOverride(TimeoutMs, cancellationToken).ConfigureAwait(false)
+            : await FetchFrameWithCancellationAsync(_device!, TimeoutMs, cancellationToken).ConfigureAwait(false);
+
         if (cancellationToken.IsCancellationRequested)
-        {
-            context.LogWarning("Frame capture cancelled.");
-            return;
-        }
-        
+            return false;
+
         if (!frameResult.IsSuccess)
         {
             context.LogError($"Failed to capture frame: {frameResult.Error}");
-            return;
+            return false;
         }
 
         var frame = frameResult.Value;
         if (frame == null)
         {
             context.LogError("Frame capture returned null.");
-            return;
+            return false;
         }
 
-        // Output depth image
-        if (EnableDepth)
+        try
         {
-            var depthImage = frame.GetDepthImage();
-            if (depthImage != null)
+            if (EnableDepth)
             {
-                context.SetOutput("DepthImage", depthImage);
+                var depthImage = frame.GetDepthImage();
+                if (depthImage != null)
+                    context.SetOutput("DepthImage", depthImage);
+                else
+                    context.LogWarning("Depth image not available in this frame.");
             }
-            else
-            {
-                context.LogWarning("Depth image not available in this frame.");
-            }
-        }
 
-        // Output color image
-        if (EnableColor)
+            if (EnableColor)
+            {
+                var colorImage = frame.GetColorImage();
+                if (colorImage != null)
+                    context.SetOutput("ColorImage", colorImage);
+                else
+                    context.LogWarning("Color image not available in this frame.");
+            }
+
+            if (EnableIR)
+            {
+                var irImage = frame.GetIRImage();
+                if (irImage != null)
+                    context.SetOutput("IRImage", irImage);
+                else
+                    context.LogWarning("IR image not available in this frame.");
+            }
+
+            if (publisher is not null && EnableDepth && _depthCalibInfo.HasValue)
+            {
+                var pointCloud = GeneratePointCloud(frame, _depthCalibInfo.Value);
+                if (pointCloud is not null)
+                    publisher.PublishExternalPointCloud(pointCloud);
+                else
+                    context.LogWarning("Point cloud generation failed.");
+            }
+            else if (_calibrationError is not null && !_calibrationWarningLogged)
+            {
+                context.LogWarning($"Point cloud disabled because calibration failed: {_calibrationError}");
+                _calibrationWarningLogged = true;
+            }
+
+            context.LogInfo($"Frame captured: {frame.ImageCount} images, timestamp={frame.Timestamp}");
+            return true;
+        }
+        finally
         {
-            var colorImage = frame.GetColorImage();
-            if (colorImage != null)
-            {
-                context.SetOutput("ColorImage", colorImage);
-            }
-            else
-            {
-                context.LogWarning("Color image not available in this frame.");
-            }
+            frame.Dispose();
         }
+    }
 
-        // Output IR image
-        if (EnableIR)
+    private async Task StopContinuousCaptureAsync()
+    {
+        Task? task;
+        lock (_continuousCaptureGate)
         {
-            var irImage = frame.GetIRImage();
-            if (irImage != null)
-            {
-                context.SetOutput("IRImage", irImage);
-            }
-            else
-            {
-                context.LogWarning("IR image not available in this frame.");
-            }
+            task = _continuousCaptureTask;
+            _continuousCaptureCts?.Cancel();
         }
 
-        // Output point cloud
-        if (EnablePointCloud && EnableDepth && _depthCalibInfo.HasValue)
+        if (task is not null)
         {
-            var pointCloud = GeneratePointCloud(frame, _depthCalibInfo.Value);
-            if (pointCloud != null)
+            try
             {
-                context.SetOutput("PointCloud", pointCloud);
+                await task.ConfigureAwait(false);
             }
-            else
+            catch (OperationCanceledException)
             {
-                context.LogWarning("Point cloud generation failed.");
+                // Cancellation is expected during shutdown.
             }
         }
-
-        context.LogInfo($"Frame captured: {frame.ImageCount} images, timestamp={frame.Timestamp}");
-        
-        // Dispose the frame when done
-        frame.Dispose();
     }
 
     /// <summary>
@@ -490,6 +588,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        StopContinuousCaptureAsync().GetAwaiter().GetResult();
         Disconnect();
         _disposed = true;
     }
