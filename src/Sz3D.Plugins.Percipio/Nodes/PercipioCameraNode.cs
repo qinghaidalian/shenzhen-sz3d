@@ -1,7 +1,9 @@
+using System.Runtime.InteropServices;
 using OpenCvSharp;
 using Sz3D.Core.Infrastructure;
 using Sz3D.Core.Infrastructure.Common;
 using Sz3D.Core.Infrastructure.Contracts;
+using Sz3D.Core.Infrastructure.Models;
 using Sz3D.Plugins.Percipio.Native;
 
 namespace Sz3D.Plugins.Percipio.Nodes;
@@ -42,6 +44,12 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     public bool EnableIR { get; set; } = false;
 
     /// <summary>
+    /// Enable point cloud output from depth image.
+    /// </summary>
+    [NodeParameter(DisplayName = "启用点云", Description = "启用点云输出")]
+    public bool EnablePointCloud { get; set; } = true;
+
+    /// <summary>
     /// Frame capture timeout in milliseconds.
     /// </summary>
     [NodeParameter(DisplayName = "超时时间", Description = "帧捕获超时时间（毫秒）", Unit = "ms", Minimum = 100, Maximum = 30000)]
@@ -71,7 +79,8 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
     [
         new PortDescriptor("DepthImage", typeof(Mat), PortDirection.Output),
         new PortDescriptor("ColorImage", typeof(Mat), PortDirection.Output),
-        new PortDescriptor("IRImage", typeof(Mat), PortDirection.Output)
+        new PortDescriptor("IRImage", typeof(Mat), PortDirection.Output),
+        new PortDescriptor("PointCloud", typeof(PointCloud), PortDirection.Output)
     ];
 
     #endregion
@@ -80,6 +89,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
 
     private PercipioInterface? _interface;
     private PercipioDevice? _device;
+    private TY_CAMERA_CALIB_INFO? _depthCalibInfo;
     private bool _disposed;
 
     /// <summary>
@@ -181,6 +191,21 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         _device.SetExposure(ExposureTime);
         _device.SetGain(Gain);
 
+        // Get calibration info for point cloud generation
+        if (EnableDepth && EnablePointCloud)
+        {
+            var calibResult = _device.GetCalibrationInfo(TY_COMPONENT_ID.DEPTH_CAM);
+            if (calibResult.IsSuccess)
+            {
+                _depthCalibInfo = calibResult.Value;
+            }
+            else
+            {
+                // Log warning but continue - point cloud will be disabled
+                _depthCalibInfo = null;
+            }
+        }
+
         // Start capture
         var startResult = _device.StartCapture();
         if (!startResult.IsSuccess)
@@ -197,6 +222,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
         _device?.StopCapture();
         _device?.Dispose();
         _device = null;
+        _depthCalibInfo = null;
 
         _interface?.Dispose();
         _interface = null;
@@ -206,22 +232,37 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
 
     #region Node Execution
 
-    public override async Task ExecuteAsync(INodeExecutionContext context, CancellationToken cancellationToken)
+    /// <summary>
+    /// Determines whether the node should capture a frame for the current execution.
+    /// A missing Trigger input means the port is not connected and enables continuous capture.
+    /// </summary>
+    /// <param name="context">The node execution context.</param>
+    /// <returns><c>true</c> when capture should proceed; otherwise, <c>false</c>.</returns>
+    internal static bool ShouldCapture(INodeExecutionContext context)
     {
-        // Check for trigger input (optional - if not connected, always capture)
+        ArgumentNullException.ThrowIfNull(context);
+
         try
         {
-            var trigger = context.GetInput<bool>("Trigger");
-            if (!trigger)
-            {
-                // No trigger, skip capture
-                return;
-            }
+            return context.GetInput<bool>("Trigger");
+        }
+        catch (InvalidOperationException)
+        {
+            // The execution context uses InvalidOperationException for an unconnected input.
+            return true;
         }
         catch (KeyNotFoundException)
         {
-            // Trigger not connected, proceed with capture
+            // Preserve compatibility with contexts that report missing inputs this way.
+            return true;
         }
+    }
+
+    public override async Task ExecuteAsync(INodeExecutionContext context, CancellationToken cancellationToken)
+    {
+        // Check for trigger input (optional - if not connected, always capture)
+        if (!ShouldCapture(context))
+            return;
 
         // Ensure connected
         if (_device == null)
@@ -299,10 +340,101 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable
             }
         }
 
+        // Output point cloud
+        if (EnablePointCloud && EnableDepth && _depthCalibInfo.HasValue)
+        {
+            var pointCloud = GeneratePointCloud(frame, _depthCalibInfo.Value);
+            if (pointCloud != null)
+            {
+                context.SetOutput("PointCloud", pointCloud);
+            }
+            else
+            {
+                context.LogWarning("Point cloud generation failed.");
+            }
+        }
+
         context.LogInfo($"Frame captured: {frame.ImageCount} images, timestamp={frame.Timestamp}");
         
         // Dispose the frame when done
         frame.Dispose();
+    }
+
+    /// <summary>
+    /// Generate a point cloud from the depth frame using camera calibration data.
+    /// </summary>
+    /// <param name="frame">The captured frame containing depth data.</param>
+    /// <param name="calibInfo">The camera calibration information.</param>
+    /// <returns>The generated point cloud, or null if generation failed.</returns>
+    private static PointCloud? GeneratePointCloud(PercipioFrame frame, TY_CAMERA_CALIB_INFO calibInfo)
+    {
+        // Get depth image dimensions
+        var depthImage = frame.GetDepthImage();
+        if (depthImage == null)
+            return null;
+
+        var width = depthImage.Width;
+        var height = depthImage.Height;
+        var totalPoints = width * height;
+
+        // Get depth data as raw buffer
+        var depthData = frame.GetDepthBuffer();
+        if (depthData == null)
+        {
+            depthImage.Dispose();
+            return null;
+        }
+
+        // Allocate output buffer for 3D points
+        var pointSize = Marshal.SizeOf(typeof(TY_VECT_3F));
+        var pointsBuffer = Marshal.AllocHGlobal(totalPoints * pointSize);
+
+        try
+        {
+            // Use scale_unit = 0.001f to convert from mm to meters
+            const float scaleUnit = 0.001f;
+
+            var status = TYApi.TYMapDepthImageToPoint3d(
+                ref calibInfo,
+                width,
+                height,
+                depthData.Value,
+                pointsBuffer,
+                scaleUnit);
+
+            if (status != TY_STATUS.OK)
+            {
+                return null;
+            }
+
+            // Convert TY_VECT_3F array to PointCloud (SOA layout)
+            var xArray = new float[totalPoints];
+            var yArray = new float[totalPoints];
+            var zArray = new float[totalPoints];
+
+            // Read the points and convert to SOA layout
+            var offset = 0;
+            for (var i = 0; i < totalPoints; i++)
+            {
+                var point = Marshal.PtrToStructure<TY_VECT_3F>(pointsBuffer + offset);
+                xArray[i] = point.x;
+                yArray[i] = point.y;
+                zArray[i] = point.z;
+                offset += pointSize;
+            }
+
+            return new PointCloud
+            {
+                X = xArray,
+                Y = yArray,
+                Z = zArray
+            };
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(pointsBuffer);
+            depthImage.Dispose();
+        }
     }
     
     /// <summary>
