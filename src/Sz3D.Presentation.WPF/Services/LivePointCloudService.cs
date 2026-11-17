@@ -232,7 +232,18 @@ public sealed class LivePointCloudService : ILivePointCloudSink, ILivePointCloud
 
         _lastUiUpdateTicks = nowMs;
         _hasPushed = true;
-        _marshal(() => _onLiveCloud?.Invoke(cloud));   // renderer 未注入时静默丢帧
+        _marshal(() =>
+        {
+            // StopAll or a newer external session may invalidate a callback after it was queued.
+            // Recheck while holding the same gate so cleanup cannot race the renderer invocation.
+            lock (_gate)
+            {
+                if (sessionId != 0 && (!_externalStreaming || sessionId != _activeExternalSessionId))
+                    return;
+
+                _onLiveCloud?.Invoke(cloud);   // renderer 未注入时静默丢帧
+            }
+        });
     }
 
     /// <summary>封送写日志：统一在 UI 线程调用注入的 <c>_appendLog</c>，避免后台线程直写 Logs。</summary>
