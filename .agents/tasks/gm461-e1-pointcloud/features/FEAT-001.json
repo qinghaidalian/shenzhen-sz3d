@@ -1,0 +1,23 @@
+{
+  "id": "FEAT-001",
+  "type": "fix",
+  "description": "修复后台 Percipio 连续采集日志跨线程异常，并让 camport4 连接、触发、组件、StartCapture、FetchFrame、点云映射和取消阶段可诊断，同时保持现有节点会话和 3D publisher 生命周期。",
+  "status": "completed",
+  "steps": [
+    "在 src/Sz3D.Presentation.WPF/ViewModels/NodeEditorViewModel.cs 的 UiContext 中捕获执行时 UI SynchronizationContext，把后台 LogInfo/LogWarning/LogError 投递到 UI 线程，UI 线程和无 UI 测试上下文保持现有行为。",
+    "在 src/Sz3D.Plugins.Percipio/Native/TYApi.cs 和 TYStructs.cs 增加 camport4 enum-entry 声明并校验 frame/image/trigger ABI；在 PercipioDevice.cs 中按 SDK 样例选择默认深度图像模式，并在设置扩展触发参数前使用 TYHasFeature。",
+    "在 PercipioDevice.cs 和 Nodes/PercipioCameraNode.cs 中保留现有组件清理、缓冲入队、StartCapture、FetchFrame、独立会话 CTS、RequestStop、publisher Begin/Publish/End 和 Disconnect，补充带阶段与 SDK status 的诊断日志、异常/取消原因和帧/点云元数据。",
+    "只在诊断确实需要时调整 PercipioFrame.cs 或 LivePointCloudService.cs；不得改变 Trigger 未连接即连续采集的语义、节点端口、相机 IP 或点云渲染链路。"
+  ],
+  "acceptance_criteria": [
+    "后台连续任务在首个成功帧或 SDK 失败后不会因为 WPF ObservableCollection 跨线程日志写入而 fault；日志能够进入现有 rvs_kernel/3d_camera 通道。",
+    "SDK 连接失败日志能指出接口/组件/触发/图像模式/缓冲/StartCapture/FetchFrame 等阶段和 SDK 状态，成功路径能记录收到帧、点云映射和发布。",
+    "StopExecution/RequestStop 仍能取消节点拥有的采集任务，任务 finally 只做一次设备释放和外部流结束；不新增算子或网络配置。"
+  ],
+  "verification": [
+    "dotnet build src/Sz3D.Plugins.Percipio/Sz3D.Plugins.Percipio.csproj -c Release --no-restore -p:PercipioSdkPath='C:\\Users\\aisha\\OneDrive\\デスクトップ\\3D视觉开发项目\\图漾相机\\camport4-main'",
+    "dotnet build src/Sz3D.Presentation.WPF/Sz3D.Presentation.WPF.csproj -c Release --no-restore -p:PercipioSdkPath='C:\\Users\\aisha\\OneDrive\\デスクトップ\\3D视觉开发项目\\图漾相机\\camport4-main'"
+  ],
+  "blocked_reason": null,
+  "findings": "实现：NodeEditorViewModel.UiContext 捕获创建时的 SynchronizationContext，后台节点日志使用 Post 投递到 UI 线程，无 UI 上下文或 UI 线程调用保持直接回调；Percipio camport4 P/Invoke 增加 TY_ENUM_ENTRY、TYGetEnumEntryCount/TYGetEnumEntryInfo/TYSetEnum，TY_IMAGE_DATA/TY_FRAME_DATA/现有触发结构按 Pack=1 对齐；PercipioDevice 选择 SDK 返回的第一个有效深度图像模式，先用 TYHasFeature 检查扩展触发参数，并让组件、图像模式、触发、曝光/增益、缓冲、StartCapture、FetchFrame、标定错误包含阶段和 SDK status；PercipioCameraNode 保留无 Trigger 连续采集、publisher Begin/Publish/End、RequestStop 和 Disconnect 生命周期，增加组件位掩码、StartCapture、帧/深度元数据、点云映射/发布、取消和结束原因日志。验证：Percipio plugin Release build 成功；WPF Release build 成功；Percipio focused tests 12/12 通过；WPF focused tests 94/94 通过；solution Release build 成功；solution tests 469/469 通过，另有既有 Sz3D.Core.Operators.Tests 无可用测试 warning。Debug plugin build 未完成部署，因已运行的 Sz3D.Presentation.WPF (PID 2548) 锁定 bin/Debug/net10.0-windows/plugins/Sz3D.Plugins.Percipio.dll，未终止用户进程；Release plugins 目录已确认包含插件 DLL 和 tycam.dll、tyimgproc.dll、opencv_world4100.dll。警告：未连接或操作 GM461-E1，未声称硬件帧、标定或 3D 画面成功；用户需关闭当前 WPF 进程后重新构建 Debug，并手动运行单个 Percipio Camera 节点验证真实窗口。FEAT-002：继续沿用本次新增的阶段日志读取真实用户日志，重点确认 image_mode/trigger/StartCapture/FetchFrame 阶段和首个有效深度帧；不要把自动测试、部署文件检查或 ping 当作硬件验收。"
+}

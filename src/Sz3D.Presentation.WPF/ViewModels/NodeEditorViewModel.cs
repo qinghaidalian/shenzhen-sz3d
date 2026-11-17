@@ -755,6 +755,8 @@ public sealed class NodeEditorViewModel : ViewModelBase
         ILivePointCloudSink? livePointCloudSink)
         : INodeExecutionContext
     {
+        private readonly SynchronizationContext? _synchronizationContext = SynchronizationContext.Current;
+
         public IProgress<NodeProgress> Progress { get; } = new Progress<NodeProgress>(_ => { });
 
         public ILiveFrameSink? LiveFrameSink => liveFrameSink;
@@ -768,8 +770,27 @@ public sealed class NodeEditorViewModel : ViewModelBase
         public void SetOutput<T>(string portName, T value) =>
             store[new PortId(node.Id, portName)] = value;
 
-        public void LogInfo(string m)    => log("info", m);
-        public void LogWarning(string m) => log("warning", m);
-        public void LogError(string m)   => log("error", m);
+        public void LogInfo(string m)    => PostLog("info", m);
+        public void LogWarning(string m) => PostLog("warning", m);
+        public void LogError(string m)   => PostLog("error", m);
+
+        private void PostLog(string level, string message)
+        {
+            if (_synchronizationContext is null ||
+                ReferenceEquals(SynchronizationContext.Current, _synchronizationContext))
+            {
+                log(level, message);
+                return;
+            }
+
+            _synchronizationContext.Post(
+                static state =>
+                {
+                    var (callback, logLevel, logMessage) =
+                        ((Action<string, string> Callback, string Level, string Message))state!;
+                    callback(logLevel, logMessage);
+                },
+                (log, level, message));
+        }
     }
 }

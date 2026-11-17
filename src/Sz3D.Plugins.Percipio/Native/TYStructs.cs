@@ -184,9 +184,24 @@ public struct TY_FLOAT_RANGE
 }
 
 /// <summary>
+/// Enum feature entry returned by camport4.
+/// </summary>
+[StructLayout(LayoutKind.Sequential, Pack = 1, CharSet = CharSet.Ansi)]
+public struct TY_ENUM_ENTRY
+{
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+    public string description;
+
+    public uint value;
+
+    [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)]
+    public uint[] reserved;
+}
+
+/// <summary>
 /// Image data structure - represents a single image in a frame.
 /// </summary>
-[StructLayout(LayoutKind.Sequential)]
+[StructLayout(LayoutKind.Sequential, Pack = 1)]
 public struct TY_IMAGE_DATA
 {
     public ulong timestamp;
@@ -206,7 +221,7 @@ public struct TY_IMAGE_DATA
 /// <summary>
 /// Frame data structure - contains multiple images from a single capture.
 /// </summary>
-[StructLayout(LayoutKind.Sequential)]
+[StructLayout(LayoutKind.Sequential, Pack = 1)]
 public struct TY_FRAME_DATA
 {
     public IntPtr userBuffer;

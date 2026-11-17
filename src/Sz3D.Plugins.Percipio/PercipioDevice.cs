@@ -16,6 +16,8 @@ public sealed class PercipioDevice : IDisposable
     private bool _capturing;
     private readonly List<IntPtr> _buffers = [];
 
+    internal string ComponentConfigurationSummary { get; set; } = string.Empty;
+
     internal PercipioDevice(PercipioDeviceHandle handle, string deviceId)
     {
         _handle = handle;
@@ -37,7 +39,7 @@ public sealed class PercipioDevice : IDisposable
         var status = TYApi.TYGetComponentIDs(_handle, out var ids);
         return status == TY_STATUS.OK
             ? Result<TY_COMPONENT_ID>.Ok(ids)
-            : Result<TY_COMPONENT_ID>.Fail(TYApi.GetErrorString(status));
+            : Result<TY_COMPONENT_ID>.Fail($"阶段=components.available status={FormatStatus(status)}");
     }
 
     /// <summary>
@@ -50,7 +52,7 @@ public sealed class PercipioDevice : IDisposable
         var status = TYApi.TYGetEnabledComponents(_handle, out var ids);
         return status == TY_STATUS.OK
             ? Result<TY_COMPONENT_ID>.Ok(ids)
-            : Result<TY_COMPONENT_ID>.Fail(TYApi.GetErrorString(status));
+            : Result<TY_COMPONENT_ID>.Fail($"阶段=components.enabled status={FormatStatus(status)}");
     }
 
     /// <summary>
@@ -68,7 +70,55 @@ public sealed class PercipioDevice : IDisposable
             out var scaleUnit);
         return status == TY_STATUS.OK && scaleUnit > 0f
             ? Result<float>.Ok(scaleUnit)
-            : Result<float>.Fail($"Failed to get depth scale unit: {TYApi.GetErrorString(status)}");
+            : Result<float>.Fail($"阶段=depth.scale_unit status={FormatStatus(status)} value={scaleUnit}");
+    }
+
+    /// <summary>
+    /// Selects the first valid depth image mode reported by the SDK.
+    /// </summary>
+    /// <returns>A successful result when a depth image mode is selected.</returns>
+    public Result SelectDefaultDepthImageMode()
+    {
+        ThrowIfDisposed();
+
+        var countStatus = TYApi.TYGetEnumEntryCount(
+            _handle,
+            TY_COMPONENT_ID.DEPTH_CAM,
+            TY_FEATURE_ID.ENUM_IMAGE_MODE,
+            out var entryCount);
+        if (countStatus != TY_STATUS.OK)
+            return Result.Fail($"阶段=image_mode.count status={FormatStatus(countStatus)}");
+        if (entryCount == 0)
+            return Result.Fail("阶段=image_mode.count status=OK (no valid depth image modes)");
+
+        var entries = new TY_ENUM_ENTRY[checked((int)entryCount)];
+        for (var i = 0; i < entries.Length; i++)
+            entries[i].reserved = new uint[3];
+
+        var infoStatus = TYApi.TYGetEnumEntryInfo(
+            _handle,
+            TY_COMPONENT_ID.DEPTH_CAM,
+            TY_FEATURE_ID.ENUM_IMAGE_MODE,
+            entries,
+            entryCount,
+            out var filledEntryCount);
+        if (infoStatus != TY_STATUS.OK)
+            return Result.Fail($"阶段=image_mode.entries status={FormatStatus(infoStatus)}");
+
+        var validEntry = entries
+            .Take((int)Math.Min(filledEntryCount, entryCount))
+            .FirstOrDefault(static entry => entry.value != 0);
+        if (validEntry.value == 0)
+            return Result.Fail("阶段=image_mode.select status=OK (no valid depth image mode)");
+
+        var setStatus = TYApi.TYSetEnum(
+            _handle,
+            TY_COMPONENT_ID.DEPTH_CAM,
+            TY_FEATURE_ID.ENUM_IMAGE_MODE,
+            validEntry.value);
+        return setStatus == TY_STATUS.OK
+            ? Result.Ok()
+            : Result.Fail($"阶段=image_mode.select status={FormatStatus(setStatus)}");
     }
 
     /// <summary>
@@ -77,6 +127,18 @@ public sealed class PercipioDevice : IDisposable
     public Result SetFreeRunMode()
     {
         ThrowIfDisposed();
+
+        var hasFeatureStatus = TYApi.TYHasFeature(
+            _handle,
+            TY_COMPONENT_ID.DEVICE,
+            TY_FEATURE_ID.STRUCT_TRIGGER_PARAM_EX,
+            out var hasExtendedTrigger);
+        if (hasFeatureStatus == TY_STATUS.INVALID_FEATURE || hasFeatureStatus == TY_STATUS.INVALID_COMPONENT)
+            return Result.Ok();
+        if (hasFeatureStatus != TY_STATUS.OK)
+            return Result.Fail($"阶段=trigger.has_feature status={FormatStatus(hasFeatureStatus)}");
+        if (!hasExtendedTrigger)
+            return Result.Ok();
 
         var trigger = new TY_TRIGGER_PARAM_EX
         {
@@ -96,7 +158,7 @@ public sealed class PercipioDevice : IDisposable
                 size);
             return status == TY_STATUS.OK
                 ? Result.Ok()
-                : Result.Fail($"Failed to disable hardware trigger: {TYApi.GetErrorString(status)}");
+                : Result.Fail($"阶段=trigger.set_free_run status={FormatStatus(status)}");
         }
         finally
         {
@@ -117,7 +179,7 @@ public sealed class PercipioDevice : IDisposable
         var status = TYApi.TYEnableComponents(_handle, componentId);
         return status == TY_STATUS.OK
             ? Result.Ok()
-            : Result.Fail($"Failed to enable component {componentId}: {TYApi.GetErrorString(status)}");
+            : Result.Fail($"阶段=components.enable component={componentId} status={FormatStatus(status)}");
     }
 
     /// <summary>
@@ -133,7 +195,7 @@ public sealed class PercipioDevice : IDisposable
         var status = TYApi.TYDisableComponents(_handle, componentId);
         return status == TY_STATUS.OK
             ? Result.Ok()
-            : Result.Fail($"Failed to disable component {componentId}: {TYApi.GetErrorString(status)}");
+            : Result.Fail($"阶段=components.disable component={componentId} status={FormatStatus(status)}");
     }
 
     /// <summary>
@@ -152,7 +214,7 @@ public sealed class PercipioDevice : IDisposable
         status = TYApi.TYSetInt(_handle, component, TY_FEATURE_ID.INT_EXPOSURE_TIME, exposureUs);
         return status == TY_STATUS.OK
             ? Result.Ok()
-            : Result.Fail($"Failed to set exposure: {TYApi.GetErrorString(status)}");
+            : Result.Fail($"阶段=exposure.set status={FormatStatus(status)}");
     }
 
     /// <summary>
@@ -165,7 +227,7 @@ public sealed class PercipioDevice : IDisposable
         var status = TYApi.TYSetInt(_handle, component, TY_FEATURE_ID.INT_GAIN, gain);
         return status == TY_STATUS.OK
             ? Result.Ok()
-            : Result.Fail($"Failed to set gain: {TYApi.GetErrorString(status)}");
+            : Result.Fail($"阶段=gain.set status={FormatStatus(status)}");
     }
 
     /// <summary>
@@ -178,7 +240,7 @@ public sealed class PercipioDevice : IDisposable
         var status = TYApi.TYSetBool(_handle, component, TY_FEATURE_ID.BOOL_AUTO_EXPOSURE, enable);
         return status == TY_STATUS.OK
             ? Result.Ok()
-            : Result.Fail($"Failed to set auto exposure: {TYApi.GetErrorString(status)}");
+            : Result.Fail($"阶段=auto_exposure.set status={FormatStatus(status)}");
     }
 
     /// <summary>
@@ -191,7 +253,7 @@ public sealed class PercipioDevice : IDisposable
         var status = TYApi.TYGetFrameBufferSize(_handle, out var size);
         return status == TY_STATUS.OK
             ? Result<uint>.Ok(size)
-            : Result<uint>.Fail(TYApi.GetErrorString(status));
+            : Result<uint>.Fail($"阶段=buffer.size status={FormatStatus(status)}");
     }
 
     /// <summary>
@@ -210,6 +272,8 @@ public sealed class PercipioDevice : IDisposable
             return Result.Fail($"Failed to get frame buffer size: {bufferSizeResult.Error}");
 
         var bufferSize = bufferSizeResult.Value!;
+        if (bufferSize == 0)
+            return Result.Fail("阶段=buffer.size status=OK (zero buffer size)");
 
         // Allocate and enqueue buffers (at least 3 for smooth capture)
         for (int i = 0; i < 3; i++)
@@ -224,7 +288,7 @@ public sealed class PercipioDevice : IDisposable
                 foreach (var buf in _buffers)
                     Marshal.FreeHGlobal(buf);
                 _buffers.Clear();
-                return Result.Fail($"Failed to enqueue buffer: {TYApi.GetErrorString(status)}");
+                return Result.Fail($"阶段=buffer.enqueue index={i} status={FormatStatus(status)}");
             }
         }
 
@@ -236,10 +300,11 @@ public sealed class PercipioDevice : IDisposable
             foreach (var buf in _buffers)
                 Marshal.FreeHGlobal(buf);
             _buffers.Clear();
-            return Result.Fail($"Failed to start capture: {TYApi.GetErrorString(startStatus)}");
+            return Result.Fail($"阶段=capture.start status={FormatStatus(startStatus)}");
         }
 
         _capturing = true;
+        ComponentConfigurationSummary = $"{ComponentConfigurationSummary}, StartCapture=OK";
         return Result.Ok();
     }
 
@@ -283,8 +348,8 @@ public sealed class PercipioDevice : IDisposable
         if (status != TY_STATUS.OK)
         {
             return status == TY_STATUS.TIMEOUT
-                ? Result<PercipioFrame>.Fail("Frame capture timeout")
-                : Result<PercipioFrame>.Fail($"Failed to fetch frame: {TYApi.GetErrorString(status)}");
+                ? Result<PercipioFrame>.Fail($"阶段=frame.fetch status={FormatStatus(status)} timeout")
+                : Result<PercipioFrame>.Fail($"阶段=frame.fetch status={FormatStatus(status)}");
         }
 
         return Result<PercipioFrame>.Ok(new PercipioFrame(
@@ -319,7 +384,7 @@ public sealed class PercipioDevice : IDisposable
             if (status != TY_STATUS.OK)
             {
                 return Result<TY_CAMERA_CALIB_INFO>.Fail(
-                    $"Failed to get calibration info: {TYApi.GetErrorString(status)}");
+                    $"阶段=calibration.read status={FormatStatus(status)}");
             }
 
             var calibInfo = Marshal.PtrToStructure<TY_CAMERA_CALIB_INFO>(ptr);
@@ -330,6 +395,9 @@ public sealed class PercipioDevice : IDisposable
             Marshal.FreeHGlobal(ptr);
         }
     }
+
+    private static string FormatStatus(TY_STATUS status) =>
+        $"{status} ({(int)status}): {TYApi.GetErrorString(status)}";
 
     private void ThrowIfDisposed()
     {

@@ -95,6 +95,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
     private CancellationTokenSource? _continuousCaptureCts;
     private Task? _continuousCaptureTask;
     private bool _disposed;
+    private readonly List<string> _connectionWarnings = [];
 
     private const int ContinuousRetryDelayMs = 100;
 
@@ -120,6 +121,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
 
         try
         {
+            _connectionWarnings.Clear();
             if (ConnectOverride is not null)
             {
                 var overrideResult = ConnectOverride();
@@ -198,6 +200,13 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
             }
 
             var availableComponents = availableComponentsResult.Value;
+            if (EnableDepth)
+            {
+                var imageModeResult = _device.SelectDefaultDepthImageMode();
+                if (!imageModeResult.IsSuccess)
+                    return FailConnection($"阶段=image_mode 配置失败: {imageModeResult.Error}");
+            }
+
             var componentsToEnable = (TY_COMPONENT_ID)0;
             if (EnableDepth && availableComponents.HasFlag(TY_COMPONENT_ID.DEPTH_CAM))
                 componentsToEnable |= TY_COMPONENT_ID.DEPTH_CAM;
@@ -205,6 +214,8 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
                 componentsToEnable |= TY_COMPONENT_ID.RGB_CAM_LEFT;
             if (EnableIR && availableComponents.HasFlag(TY_COMPONENT_ID.IR_CAM_LEFT))
                 componentsToEnable |= TY_COMPONENT_ID.IR_CAM_LEFT;
+            _device.ComponentConfigurationSummary =
+                $"available=0x{(uint)availableComponents:X8}, enabled_before=0x{(uint)enabledComponents:X8}, requested=0x{(uint)componentsToEnable:X8}";
             if (componentsToEnable == 0)
                 return FailConnection("No enabled depth, color, or IR component is available on the camera.");
 
@@ -216,8 +227,12 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
             if (!triggerResult.IsSuccess)
                 return FailConnection(triggerResult.Error);
 
-            _ = _device.SetExposure(ExposureTime);
-            _ = _device.SetGain(Gain);
+            var exposureResult = _device.SetExposure(ExposureTime);
+            if (!exposureResult.IsSuccess)
+                _connectionWarnings.Add($"曝光设置失败：{exposureResult.Error}");
+            var gainResult = _device.SetGain(Gain);
+            if (!gainResult.IsSuccess)
+                _connectionWarnings.Add($"增益设置失败：{gainResult.Error}");
 
             if (EnableDepth)
             {
@@ -387,6 +402,7 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
             _continuousCaptureCts?.Dispose();
             var sessionCts = new CancellationTokenSource();
             _continuousCaptureCts = sessionCts;
+            Interlocked.Exchange(ref _capturedFrameCount, 0);
             var publisher = context.LivePointCloudSink as ILivePointCloudPublisher;
             var streamStarted = false;
             try
@@ -464,7 +480,8 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
             }
 
             Disconnect();
-            context.LogInfo($"Percipio 连续采集结束，共收到 {_capturedFrameCount} 帧。");
+            var endReason = cancellationToken.IsCancellationRequested ? "取消请求" : "采集任务退出";
+            context.LogInfo($"Percipio 连续采集结束，原因={endReason}，共收到 {Interlocked.Read(ref _capturedFrameCount)} 帧。");
             lock (_continuousCaptureGate)
             {
                 _continuousCaptureCts?.Dispose();
@@ -489,11 +506,15 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
             var connectResult = Connect();
             if (!connectResult.IsSuccess)
             {
-                context.LogError($"Percipio 相机连接失败: {connectResult.Error}");
+                context.LogError($"Percipio 相机连接失败（接口/组件/触发/图像模式/采集阶段）: {connectResult.Error}");
                 return false;
             }
 
             context.LogInfo($"Percipio 相机连接成功，接口 IP={_selectedInterfaceIp ?? "未知"}，设备 IP={DeviceIP ?? "自动发现"}。");
+            if (_device?.ComponentConfigurationSummary is { Length: > 0 } componentSummary)
+                context.LogInfo($"Percipio 组件配置：{componentSummary}，触发=连续模式，深度图像模式=SDK 默认有效模式。");
+            foreach (var warning in _connectionWarnings)
+                context.LogWarning($"Percipio 配置告警：{warning}");
             if (_scaleUnitError is not null)
                 context.LogWarning($"未读取深度尺度，使用默认 0.001: {_scaleUnitError}");
         }
@@ -518,7 +539,13 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
 
         if (!frameResult.IsSuccess)
         {
-            context.LogError($"Percipio 取帧失败: {frameResult.Error}");
+            if (cancellationToken.IsCancellationRequested)
+                return false;
+
+            var fetchStage = frameResult.Error.Contains("timeout", StringComparison.OrdinalIgnoreCase)
+                ? "FetchFrame 超时"
+                : "FetchFrame 失败";
+            context.LogError($"Percipio {fetchStage}（阶段=frame.fetch）: {frameResult.Error}");
             Disconnect();
             return false;
         }
@@ -571,16 +598,34 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
                 }
             }
 
-            if (publisher is not null && EnableDepth && _depthCalibInfo.HasValue)
+            if (publisher is not null && EnableDepth)
             {
-                var pointCloud = GeneratePointCloud(frame, _depthCalibInfo.Value);
-                if (pointCloud is not null)
+                if (!_depthCalibInfo.HasValue)
                 {
-                    publisher.PublishExternalPointCloud(pointCloud);
-                    context.LogInfo($"Percipio 发布点云，点数={pointCloud.Count}。");
+                    if (_calibrationError is not null && !_calibrationWarningLogged)
+                    {
+                        context.LogWarning($"Point cloud disabled because calibration failed: {_calibrationError}");
+                        _calibrationWarningLogged = true;
+                    }
+                }
+                else if (!frame.HasDepthImage)
+                {
+                    context.LogWarning($"Percipio 点云阶段：帧没有有效深度图，图像数={frame.ImageCount}。");
                 }
                 else
-                    context.LogWarning("Percipio 点云生成失败。");
+                {
+                    var depthDimensions = frame.GetDepthDimensions();
+                    var depthBuffer = frame.GetDepthBuffer();
+                    context.LogInfo($"Percipio 点云输入：深度尺寸={depthDimensions?.Width}x{depthDimensions?.Height}，缓冲={(depthBuffer.HasValue ? "有效" : "空")}。");
+                    var pointCloud = GeneratePointCloud(frame, _depthCalibInfo.Value);
+                    if (pointCloud is not null)
+                    {
+                        publisher.PublishExternalPointCloud(pointCloud);
+                        context.LogInfo($"Percipio 发布点云成功，点数={pointCloud.Count}。");
+                    }
+                    else
+                        context.LogWarning("Percipio 点云阶段：深度映射失败或返回空点云。");
+                }
             }
             else if (_calibrationError is not null && !_calibrationWarningLogged)
             {
@@ -588,8 +633,9 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
                 _calibrationWarningLogged = true;
             }
 
-            _capturedFrameCount++;
-            context.LogInfo($"Percipio 收到帧，图像数={frame.ImageCount}，时间戳={frame.Timestamp}。");
+            Interlocked.Increment(ref _capturedFrameCount);
+            var frameDepthDimensions = frame.GetDepthDimensions();
+            context.LogInfo($"Percipio 收到帧，图像数={frame.ImageCount}，深度尺寸={frameDepthDimensions?.Width}x{frameDepthDimensions?.Height}，时间戳={frame.Timestamp}。");
             return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

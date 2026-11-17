@@ -347,6 +347,38 @@ public static class TYApi
         TY_FEATURE_ID featureID,
         [MarshalAs(UnmanagedType.U1)] out bool value);
 
+    /// <summary>
+    /// Get the number of entries for an enum feature.
+    /// </summary>
+    [DllImport(DllName, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
+    public static extern TY_STATUS TYGetEnumEntryCount(
+        PercipioDeviceHandle hDevice,
+        TY_COMPONENT_ID componentID,
+        TY_FEATURE_ID featureID,
+        out uint entryCount);
+
+    /// <summary>
+    /// Get the entries for an enum feature.
+    /// </summary>
+    [DllImport(DllName, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
+    public static extern TY_STATUS TYGetEnumEntryInfo(
+        PercipioDeviceHandle hDevice,
+        TY_COMPONENT_ID componentID,
+        TY_FEATURE_ID featureID,
+        [Out] TY_ENUM_ENTRY[] entries,
+        uint entryCount,
+        out uint filledEntryCount);
+
+    /// <summary>
+    /// Set an enum feature value.
+    /// </summary>
+    [DllImport(DllName, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
+    public static extern TY_STATUS TYSetEnum(
+        PercipioDeviceHandle hDevice,
+        TY_COMPONENT_ID componentID,
+        TY_FEATURE_ID featureID,
+        uint value);
+
     #endregion
 
     #region Capture Control
