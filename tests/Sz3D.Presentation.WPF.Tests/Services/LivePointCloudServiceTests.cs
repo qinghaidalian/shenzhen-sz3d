@@ -205,6 +205,26 @@ public sealed class LivePointCloudServiceTests
     }
 
     [Fact]
+    public void ExternalPublisher_RepeatedEnd_DoesNotDuplicateLifecycleNotification()
+    {
+        var streamingStates = new List<bool>();
+        var logs = new List<string>();
+        var service = new LivePointCloudService(
+            streamingStates.Add,
+            (_, message) => logs.Add(message),
+            SyncMarshal,
+            loopFactory: null,
+            nowMs: () => 1000);
+
+        service.BeginExternalPointCloudStream();
+        service.EndExternalPointCloudStream();
+        service.EndExternalPointCloudStream();
+
+        Assert.Equal([true, false], streamingStates);
+        Assert.Single(logs, message => message.Contains("外部点云流已结束", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void StopAll_EndsExternalSessionAndDropsLateFrames()
     {
         var streamingStates = new List<bool>();

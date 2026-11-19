@@ -133,8 +133,105 @@ public sealed class PercipioCameraNodeTests
         await node.ContinuousCaptureTask!;
 
         Assert.True(fetchCalls >= 2);
-        Assert.Contains(context.Errors, message => message.Contains("temporary frame failure", StringComparison.Ordinal));
+        Assert.Contains(context.Errors, message =>
+            message.Contains("阶段=frame.fetch", StringComparison.Ordinal) &&
+            message.Contains("temporary frame failure", StringComparison.Ordinal));
         node.Dispose();
+    }
+
+    [Fact]
+    public async Task ContinuousCapture_RemainsActiveAfterFirstFrameUntilRequestedStop()
+    {
+        var firstCloud = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var publisher = new FakePointCloudPublisher
+        {
+            OnPublished = _ => firstCloud.TrySetResult()
+        };
+        var context = new FakeExecutionContext
+        {
+            GetInputException = new InvalidOperationException("Trigger is not connected."),
+            PointCloudSink = publisher
+        };
+        var node = new PercipioCameraNode
+        {
+            EnableColor = false,
+            ConnectOverride = () => Result.Ok(),
+            CalibrationInfoOverride = new TY_CAMERA_CALIB_INFO()
+        };
+        node.FetchFrameOverride = (_, _) => Task.FromResult(
+            Result<PercipioFrame>.Ok(CreateDepthFrame()));
+        PercipioCameraNode.PointCloudMapperOverride = (_, _, _, _) => new PointCloud
+        {
+            X = [1f],
+            Y = [2f],
+            Z = [3f]
+        };
+
+        try
+        {
+            await node.ExecuteAsync(context, CancellationToken.None);
+            var captureTask = node.ContinuousCaptureTask;
+            Assert.NotNull(captureTask);
+
+            await firstCloud.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.False(captureTask!.IsCompleted);
+
+            node.RequestStop();
+            await captureTask;
+        }
+        finally
+        {
+            PercipioCameraNode.PointCloudMapperOverride = null;
+            node.Dispose();
+        }
+
+        Assert.Equal(1, publisher.BeginCount);
+        Assert.Equal(1, publisher.EndCount);
+        Assert.Contains(context.Infos, message => message.Contains("发布点云成功", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ContinuousCapture_LogsMissingDepthFrameAndRetries()
+    {
+        var warningSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var publisher = new FakePointCloudPublisher();
+        var context = new FakeExecutionContext
+        {
+            GetInputException = new InvalidOperationException("Trigger is not connected."),
+            PointCloudSink = publisher,
+            OnWarning = message =>
+            {
+                if (message.Contains("没有有效深度图", StringComparison.Ordinal))
+                    warningSeen.TrySetResult();
+            }
+        };
+        var node = new PercipioCameraNode
+        {
+            EnableColor = false,
+            ConnectOverride = () => Result.Ok(),
+            CalibrationInfoOverride = new TY_CAMERA_CALIB_INFO()
+        };
+        node.FetchFrameOverride = (_, _) => Task.FromResult(
+            Result<PercipioFrame>.Ok(new PercipioFrame(default)));
+
+        try
+        {
+            await node.ExecuteAsync(context, CancellationToken.None);
+            var captureTask = node.ContinuousCaptureTask;
+            Assert.NotNull(captureTask);
+
+            await warningSeen.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            node.RequestStop();
+            await captureTask!;
+        }
+        finally
+        {
+            node.Dispose();
+        }
+
+        Assert.Contains(context.Warnings, message => message.Contains("没有有效深度图", StringComparison.Ordinal));
+        Assert.Equal(1, publisher.BeginCount);
+        Assert.Equal(1, publisher.EndCount);
     }
 
     [Fact]
@@ -196,7 +293,9 @@ public sealed class PercipioCameraNodeTests
         await node.ContinuousCaptureTask!;
 
         Assert.Equal(2, connectCalls);
-        Assert.Contains(context.Errors, message => message.Contains("camera busy", StringComparison.Ordinal));
+        Assert.Contains(context.Errors, message =>
+            message.Contains("接口/组件/触发/图像模式/采集阶段", StringComparison.Ordinal) &&
+            message.Contains("camera busy", StringComparison.Ordinal));
         node.Dispose();
     }
 
@@ -313,6 +412,22 @@ public sealed class PercipioCameraNodeTests
     }
 
     [Fact]
+    public void Camport4FrameAndEnumLayouts_MatchSdk()
+    {
+        Assert.Equal(80, Marshal.SizeOf<TY_ENUM_ENTRY>());
+        Assert.Equal(0, Marshal.OffsetOf<TY_ENUM_ENTRY>(nameof(TY_ENUM_ENTRY.description)).ToInt32());
+        Assert.Equal(64, Marshal.OffsetOf<TY_ENUM_ENTRY>(nameof(TY_ENUM_ENTRY.value)).ToInt32());
+        Assert.Equal(68, Marshal.OffsetOf<TY_ENUM_ENTRY>(nameof(TY_ENUM_ENTRY.reserved)).ToInt32());
+
+        Assert.Equal(80, Marshal.SizeOf<TY_IMAGE_DATA>());
+        Assert.Equal(24, Marshal.OffsetOf<TY_IMAGE_DATA>(nameof(TY_IMAGE_DATA.buffer)).ToInt32());
+        Assert.Equal(44, Marshal.OffsetOf<TY_IMAGE_DATA>(nameof(TY_IMAGE_DATA.reserved)).ToInt32());
+
+        Assert.Equal(840, Marshal.SizeOf<TY_FRAME_DATA>());
+        Assert.Equal(40, Marshal.OffsetOf<TY_FRAME_DATA>(nameof(TY_FRAME_DATA.image)).ToInt32());
+    }
+
+    [Fact]
     public void TriggerParameterLayout_MatchesCamport4Sdk()
     {
         Assert.Equal(130, Marshal.SizeOf<TY_TRIGGER_PARAM_EX>());
@@ -377,6 +492,7 @@ public sealed class PercipioCameraNodeTests
         public List<string> Infos { get; } = [];
         public List<string> Warnings { get; } = [];
         public List<string> Errors { get; } = [];
+        public Action<string>? OnWarning { get; init; }
         public IProgress<NodeProgress> Progress { get; } = new Progress<NodeProgress>(_ => { });
         public ILiveFrameSink? LiveFrameSink => null;
         public ILivePointCloudSink? PointCloudSink { get; init; }
@@ -392,7 +508,11 @@ public sealed class PercipioCameraNodeTests
 
         public void SetOutput<T>(string portName, T value) => Outputs[portName] = value;
         public void LogInfo(string message) => Infos.Add(message);
-        public void LogWarning(string message) => Warnings.Add(message);
+        public void LogWarning(string message)
+        {
+            Warnings.Add(message);
+            OnWarning?.Invoke(message);
+        }
         public void LogError(string message) => Errors.Add(message);
     }
 }

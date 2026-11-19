@@ -105,6 +105,48 @@ public sealed class NodeEditorViewModelOutputTests
         Assert.Equal(NodeExecutionState.Error, c.ExecutionState);
     }
 
+    [Fact]
+    public async Task BackgroundNodeLogs_AreMarshaledToCapturedSynchronizationContext()
+    {
+        var previousContext = SynchronizationContext.Current;
+        var uiContext = new PumpSynchronizationContext();
+        var logs = new List<(string Level, string Message)>();
+        SynchronizationContext.SetSynchronizationContext(uiContext);
+
+        try
+        {
+            var editor = new NodeEditorViewModel();
+            editor.AddOperator(Op("后台日志", () => new BackgroundLoggingNode()), new Point());
+            var execution = editor.ExecuteAsync((level, message) =>
+            {
+                Assert.Same(uiContext, SynchronizationContext.Current);
+                logs.Add((level, message));
+            });
+
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+            while (!execution.IsCompleted && DateTime.UtcNow < deadline)
+            {
+                if (!uiContext.TryRunOne())
+                    Thread.Sleep(1);
+            }
+
+            Assert.True(execution.IsCompleted, "节点执行未在测试期限内完成。");
+            await execution;
+            while (uiContext.TryRunOne())
+            {
+            }
+
+            Assert.Contains(logs, entry => entry.Message == "来自后台线程的节点日志");
+            Assert.Contains(logs, entry => entry.Message == "来自后台线程的节点告警");
+            Assert.Contains(logs, entry => entry.Message == "来自后台线程的节点错误");
+            Assert.Contains(logs, entry => entry.Message.Contains("节点执行完成：后台日志", StringComparison.Ordinal));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+    }
+
     private static OperatorDescriptor Op(string name, Func<NodeBase> factory) =>
         new($"Test:{name}", "Test", name, "", false, factory);
 
@@ -178,6 +220,51 @@ public sealed class NodeEditorViewModelOutputTests
             if (partialWidth is { } w)
                 context.SetOutput("Result", MakePng(w));
             throw new InvalidOperationException("boom");
+        }
+    }
+
+    private sealed class BackgroundLoggingNode : NodeBase
+    {
+        public override IReadOnlyList<PortDescriptor> InputPorts => [];
+        public override IReadOnlyList<PortDescriptor> OutputPorts => [];
+
+        public override async Task ExecuteAsync(
+            INodeExecutionContext context,
+            CancellationToken cancellationToken)
+        {
+            await Task.Run(() =>
+            {
+                context.LogInfo("来自后台线程的节点日志");
+                context.LogWarning("来自后台线程的节点告警");
+                context.LogError("来自后台线程的节点错误");
+            }, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class PumpSynchronizationContext : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _callbacks = [];
+
+        public override void Post(SendOrPostCallback d, object? state) =>
+            _callbacks.Enqueue((d, state));
+
+        public bool TryRunOne()
+        {
+            if (!_callbacks.TryDequeue(out var callback))
+                return false;
+
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                callback.Callback(callback.State);
+            }
+            finally
+            {
+                SetSynchronizationContext(previous);
+            }
+
+            return true;
         }
     }
 }

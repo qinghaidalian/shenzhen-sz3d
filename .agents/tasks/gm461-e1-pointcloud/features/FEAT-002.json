@@ -1,0 +1,25 @@
+{
+  "id": "FEAT-002",
+  "type": "test",
+  "description": "为后台日志封送、Percipio 连续采集停止/重试/发布和 camport4 ABI 增加不依赖真实相机的回归测试，并记录自动验证与硬件验证边界。",
+  "status": "completed",
+  "steps": [
+    "在 tests/Sz3D.Plugins.Percipio.Tests/PercipioCameraNodeTests.cs 使用现有 fake seams 覆盖 ExecuteAsync 返回后任务存活、首帧发布、连接/取帧失败重试、RequestStop 后单次 End/资源释放和明确错误日志；增加与 camport4 frame/image/enum-entry/trigger 结构相符的托管布局断言。",
+    "在 tests/Sz3D.Presentation.WPF.Tests/ViewModels/NodeEditorViewModelOutputTests.cs 增加后台节点调用 context.LogInfo/LogWarning/LogError 的测试，用可控 SynchronizationContext 验证日志封送且执行任务不 fault；保持现有节点执行日志和输出路由测试。",
+    "在 tests/Sz3D.Presentation.WPF.Tests/Services/LivePointCloudServiceTests.cs 保留并必要时扩展外部流 Begin/首帧/End、StopAll、迟到帧和重复 End 测试，确保诊断改动不会改变 publisher 生命周期。",
+    "运行 focused tests、Release solution build 和 full solution tests；把真实 GM461-E1/WPF 窗口验收标为待用户手动完成，不将 fake seam、ping 或 ListDevices 结果写成硬件成功。"
+  ],
+  "acceptance_criteria": [
+    "Percipio focused tests and WPF focused tests pass, including a deterministic regression proving background UiContext logging does not end the live task.",
+    "The solution Release build and full solution test command pass, with only existing non-blocking warnings if any.",
+    "The verification record explicitly states that actual GM461-E1 frames, calibration mapping and HelixToolkit display were not hardware-validated by the agent."
+  ],
+  "verification": [
+    "dotnet test tests/Sz3D.Plugins.Percipio.Tests/Sz3D.Plugins.Percipio.Tests.csproj -c Release --no-restore -p:PercipioSdkPath='C:\\Users\\aisha\\OneDrive\\デスクトップ\\3D视觉开发项目\\图漾相机\\camport4-main'",
+    "dotnet test tests/Sz3D.Presentation.WPF.Tests/Sz3D.Presentation.WPF.Tests.csproj -c Release --no-restore",
+    "dotnet build Sz3D.sln -c Release --no-restore -p:PercipioSdkPath='C:\\Users\\aisha\\OneDrive\\デスクトップ\\3D视觉开发项目\\图漾相机\\camport4-main'",
+    "dotnet test Sz3D.sln -c Release --no-build"
+  ],
+  "blocked_reason": null,
+  "findings": "已在三个 FEAT-002 指定测试文件中补充回归覆盖：Percipio 连续任务在首帧发布后仍存活、RequestStop 后 publisher 只 End 一次、空深度帧明确告警并重试、FetchFrame/连接失败阶段日志，以及 camport4 TY_ENUM_ENTRY(80 bytes)、TY_IMAGE_DATA(80 bytes)、TY_FRAME_DATA(840 bytes)、TY_TRIGGER_PARAM_EX(130 bytes) 的托管布局断言；WPF 测试使用可控 SynchronizationContext 验证后台节点日志封送后执行任务不 fault；LivePointCloudService 测试验证重复 End 不重复发送生命周期通知并保留迟到帧丢弃。验证结果：Percipio focused tests 15/15 通过；WPF focused tests 96/96 通过；Release solution build 成功；full solution tests 474/474 通过。完整测试仅保留既有 Sz3D.Core.Operators.Tests 无可用测试 warning。以上自动验证只覆盖 fake seams、托管日志封送、publisher 生命周期和 ABI，不代表真实设备成功。代理未启动或操作 WPF 窗口，未连接 GM461-E1，未验证真实深度帧、标定映射、StartCapture/FetchFrame 硬件返回或 HelixToolkit 3D 显示；硬件验证未完成，需用户按既定 IP/网卡手动运行 Debug 应用确认。"
+}
