@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using OpenCvSharp;
+using Sz3D.Core.Infrastructure.Common;
 using Sz3D.Plugins.Percipio.Native;
 
 namespace Sz3D.Plugins.Percipio;
@@ -11,10 +12,10 @@ namespace Sz3D.Plugins.Percipio;
 public sealed class PercipioFrame : IDisposable
 {
     private readonly TY_FRAME_DATA _frameData;
-    private Action? _releaseBuffer;
+    private Func<Result>? _releaseBuffer;
     private bool _disposed;
 
-    internal PercipioFrame(TY_FRAME_DATA frameData, Action? releaseBuffer = null)
+    internal PercipioFrame(TY_FRAME_DATA frameData, Func<Result>? releaseBuffer = null)
     {
         _frameData = frameData;
         _releaseBuffer = releaseBuffer;
@@ -22,6 +23,8 @@ public sealed class PercipioFrame : IDisposable
             ? frameData.image[0].timestamp
             : 0;
     }
+
+    internal Result BufferReleaseResult { get; private set; } = Result.Ok();
 
     /// <summary>
     /// Timestamp of the frame in microseconds.
@@ -207,7 +210,19 @@ public sealed class PercipioFrame : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        Interlocked.Exchange(ref _releaseBuffer, null)?.Invoke();
+
+        var releaseBuffer = Interlocked.Exchange(ref _releaseBuffer, null);
+        if (releaseBuffer is null)
+            return;
+
+        try
+        {
+            BufferReleaseResult = releaseBuffer();
+        }
+        catch (Exception ex)
+        {
+            BufferReleaseResult = Result.Fail($"阶段=buffer.enqueue exception={ex.Message}");
+        }
     }
 
     public override string ToString() => $"PercipioFrame: {ImageCount} images, timestamp={Timestamp}";

@@ -356,7 +356,16 @@ public sealed class PercipioDevice : IDisposable
             frameData,
             frameData.userBuffer == IntPtr.Zero
                 ? null
-                : () => TYApi.TYEnqueueBuffer(_handle, frameData.userBuffer, (uint)frameData.bufferSize)));
+                : () =>
+                {
+                    var enqueueStatus = TYApi.TYEnqueueBuffer(
+                        _handle,
+                        frameData.userBuffer,
+                        (uint)frameData.bufferSize);
+                    return enqueueStatus == TY_STATUS.OK
+                        ? Result.Ok()
+                        : Result.Fail($"阶段=buffer.enqueue status={FormatStatus(enqueueStatus)}");
+                }));
     }
 
     /// <summary>

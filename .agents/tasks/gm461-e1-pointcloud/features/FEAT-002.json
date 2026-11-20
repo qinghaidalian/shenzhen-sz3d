@@ -21,5 +21,5 @@
     "dotnet test Sz3D.sln -c Release --no-build"
   ],
   "blocked_reason": null,
-  "findings": "已在三个 FEAT-002 指定测试文件中补充回归覆盖：Percipio 连续任务在首帧发布后仍存活、RequestStop 后 publisher 只 End 一次、空深度帧明确告警并重试、FetchFrame/连接失败阶段日志，以及 camport4 TY_ENUM_ENTRY(80 bytes)、TY_IMAGE_DATA(80 bytes)、TY_FRAME_DATA(840 bytes)、TY_TRIGGER_PARAM_EX(130 bytes) 的托管布局断言；WPF 测试使用可控 SynchronizationContext 验证后台节点日志封送后执行任务不 fault；LivePointCloudService 测试验证重复 End 不重复发送生命周期通知并保留迟到帧丢弃。验证结果：Percipio focused tests 15/15 通过；WPF focused tests 96/96 通过；Release solution build 成功；full solution tests 474/474 通过。完整测试仅保留既有 Sz3D.Core.Operators.Tests 无可用测试 warning。以上自动验证只覆盖 fake seams、托管日志封送、publisher 生命周期和 ABI，不代表真实设备成功。代理未启动或操作 WPF 窗口，未连接 GM461-E1，未验证真实深度帧、标定映射、StartCapture/FetchFrame 硬件返回或 HelixToolkit 3D 显示；硬件验证未完成，需用户按既定 IP/网卡手动运行 Debug 应用确认。"
+  "review_resolution": "已补充非硬件回归：失败的帧缓冲归还会记录阶段=buffer.enqueue，并触发下一轮连续采集重连；Percipio focused tests 16/16、WPF focused tests 96/96、Release solution build 和 full solution tests 475/475 均通过。自动验证不代表 GM461-E1 实机帧、标定或 HelixToolkit 显示成功，硬件仍需用户手动验证。"
 }

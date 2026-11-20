@@ -651,6 +651,11 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
         finally
         {
             frame.Dispose();
+            if (!frame.BufferReleaseResult.IsSuccess)
+            {
+                context.LogError($"Percipio 帧缓冲归还失败（阶段=buffer.enqueue）: {frame.BufferReleaseResult.Error}");
+                Disconnect();
+            }
         }
     }
 

@@ -266,6 +266,52 @@ public sealed class PercipioCameraNodeTests
     }
 
     [Fact]
+    public async Task ContinuousCapture_LogsBufferRequeueFailureAndReconnects()
+    {
+        var releaseErrorSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var context = new FakeExecutionContext
+        {
+            GetInputException = new InvalidOperationException("Trigger is not connected."),
+            OnError = message =>
+            {
+                if (message.Contains("阶段=buffer.enqueue", StringComparison.Ordinal))
+                    releaseErrorSeen.TrySetResult();
+            }
+        };
+        var connectCalls = 0;
+        var node = new PercipioCameraNode
+        {
+            ConnectOverride = () =>
+            {
+                if (Interlocked.Increment(ref connectCalls) > 1)
+                    reconnected.TrySetResult();
+                return Result.Ok();
+            }
+        };
+        node.FetchFrameOverride = (_, _) =>
+        {
+            if (Volatile.Read(ref connectCalls) == 1)
+                return Task.FromResult(Result<PercipioFrame>.Ok(
+                    CreateDepthFrame(releaseResult: Result.Fail("simulated buffer return failure"))));
+
+            return Task.FromResult(Result<PercipioFrame>.Ok(new PercipioFrame(default)));
+        };
+
+        await node.ExecuteAsync(context, CancellationToken.None);
+        await releaseErrorSeen.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await reconnected.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        node.RequestStop();
+        await node.ContinuousCaptureTask!;
+
+        Assert.Contains(context.Errors, message =>
+            message.Contains("阶段=buffer.enqueue", StringComparison.Ordinal) &&
+            message.Contains("simulated buffer return failure", StringComparison.Ordinal));
+        Assert.True(connectCalls >= 2);
+        node.Dispose();
+    }
+
+    [Fact]
     public async Task ContinuousCapture_RetriesConnectionAfterConnectionFailure()
     {
         var secondConnection = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -435,7 +481,9 @@ public sealed class PercipioCameraNodeTests
         Assert.Equal(2, Marshal.OffsetOf<TY_TRIGGER_PARAM_EX>(nameof(TY_TRIGGER_PARAM_EX.reserved)).ToInt32());
     }
 
-    private static PercipioFrame CreateDepthFrame(Action? onReleased = null)
+    private static PercipioFrame CreateDepthFrame(
+        Action? onReleased = null,
+        Result? releaseResult = null)
     {
         var buffer = Marshal.AllocHGlobal(sizeof(ushort) * 2);
         Marshal.WriteInt16(buffer, 0, 1000);
@@ -459,6 +507,7 @@ public sealed class PercipioCameraNodeTests
         {
             Marshal.FreeHGlobal(buffer);
             onReleased?.Invoke();
+            return releaseResult ?? Result.Ok();
         });
     }
 
@@ -493,6 +542,7 @@ public sealed class PercipioCameraNodeTests
         public List<string> Warnings { get; } = [];
         public List<string> Errors { get; } = [];
         public Action<string>? OnWarning { get; init; }
+        public Action<string>? OnError { get; init; }
         public IProgress<NodeProgress> Progress { get; } = new Progress<NodeProgress>(_ => { });
         public ILiveFrameSink? LiveFrameSink => null;
         public ILivePointCloudSink? PointCloudSink { get; init; }
@@ -513,6 +563,10 @@ public sealed class PercipioCameraNodeTests
             Warnings.Add(message);
             OnWarning?.Invoke(message);
         }
-        public void LogError(string message) => Errors.Add(message);
+        public void LogError(string message)
+        {
+            Errors.Add(message);
+            OnError?.Invoke(message);
+        }
     }
 }
