@@ -61,7 +61,7 @@ public static class TYApi
     /// <summary>
     /// Initialize the Percipio SDK library. Must be called before any other API.
     /// </summary>
-    [DllImport(DllName, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
+    [DllImport(DllName, EntryPoint = "_TYInitLib", CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
     public static extern TY_STATUS TYInitLib();
 
     /// <summary>
