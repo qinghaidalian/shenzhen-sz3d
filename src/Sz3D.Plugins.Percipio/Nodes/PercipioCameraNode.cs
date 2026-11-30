@@ -91,6 +91,8 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
     private string? _scaleUnitError;
     private string? _selectedInterfaceIp;
     private long _capturedFrameCount;
+    private bool _colorFramePublished;
+    private bool _colorWarningLogged;
     private readonly object _continuousCaptureGate = new();
     private CancellationTokenSource? _continuousCaptureCts;
     private Task? _continuousCaptureTask;
@@ -202,9 +204,11 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
             var availableComponents = availableComponentsResult.Value;
             if (EnableDepth)
             {
+                // GenICam SFNC cameras (e.g. GM461-E1) expose no v1 TY_ENUM_IMAGE_MODE entries and
+                // stream depth in the device's default mode, so a failed selection is not fatal.
                 var imageModeResult = _device.SelectDefaultDepthImageMode();
                 if (!imageModeResult.IsSuccess)
-                    return FailConnection($"阶段=image_mode 配置失败: {imageModeResult.Error}");
+                    _connectionWarnings.Add($"未设置深度图像模式，使用相机默认模式：{imageModeResult.Error}");
             }
 
             var componentsToEnable = (TY_COMPONENT_ID)0;
@@ -403,6 +407,8 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
             var sessionCts = new CancellationTokenSource();
             _continuousCaptureCts = sessionCts;
             Interlocked.Exchange(ref _capturedFrameCount, 0);
+            _colorFramePublished = false;
+            _colorWarningLogged = false;
             var publisher = context.LivePointCloudSink as ILivePointCloudPublisher;
             var streamStarted = false;
             try
@@ -633,6 +639,9 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
                 _calibrationWarningLogged = true;
             }
 
+            if (continuousCapture && EnableColor)
+                PublishLiveColor(context, frame);
+
             Interlocked.Increment(ref _capturedFrameCount);
             var frameDepthDimensions = frame.GetDepthDimensions();
             context.LogInfo($"Percipio 收到帧，图像数={frame.ImageCount}，深度尺寸={frameDepthDimensions?.Width}x{frameDepthDimensions?.Height}，时间戳={frame.Timestamp}。");
@@ -656,6 +665,34 @@ public sealed class PercipioCameraNode : NodeBase, IDisposable, IExecutionSessio
                 context.LogError($"Percipio 帧缓冲归还失败（阶段=buffer.enqueue）: {frame.BufferReleaseResult.Error}");
                 Disconnect();
             }
+        }
+    }
+
+    /// <summary>
+    /// Pushes the frame's color image to the 2D view during continuous capture.
+    /// Logs the first published frame and a missing/undecodable color image once per session.
+    /// </summary>
+    private void PublishLiveColor(INodeExecutionContext context, PercipioFrame frame)
+    {
+        if (context.LiveFrameSink is not ILiveImagePublisher imagePublisher)
+            return;
+
+        var jpeg = frame.GetColorImageJpeg();
+        if (jpeg is null)
+        {
+            if (!_colorWarningLogged)
+            {
+                context.LogWarning($"Percipio 彩色阶段：帧中没有可解码的彩色图，图像数={frame.ImageCount}。");
+                _colorWarningLogged = true;
+            }
+            return;
+        }
+
+        imagePublisher.PublishExternalImage(jpeg);
+        if (!_colorFramePublished)
+        {
+            context.LogInfo($"Percipio 发布首帧彩色图到 2D 视图，大小={jpeg.Length} 字节。");
+            _colorFramePublished = true;
         }
     }
 

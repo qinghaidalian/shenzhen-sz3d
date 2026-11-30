@@ -55,6 +55,7 @@ public sealed class PercipioDeviceHandle : SafeHandle
 public static class TYApi
 {
     private const string DllName = "tycam.dll";
+    private const string ImageProcDllName = "tyimgproc.dll";
 
     #region Library Initialization
 
@@ -488,7 +489,8 @@ public static class TYApi
     /// <param name="depth">Depth image buffer.</param>
     /// <param name="point3d">Output point3D buffer.</param>
     /// <param name="scaleUnit">Scale unit (default 1.0f, use 0.001f for mm to meter conversion).</param>
-    [DllImport(DllName, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
+    /// <remarks>camport4 exports the coordinate mapper from tyimgproc.dll, not tycam.dll.</remarks>
+    [DllImport(ImageProcDllName, CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)]
     public static extern TY_STATUS TYMapDepthImageToPoint3d(
         ref TY_CAMERA_CALIB_INFO srcCalib,
         int imageW,

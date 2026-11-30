@@ -1,0 +1,7 @@
+{
+  "task_id": "task-gm461-e1-pointcloud",
+  "task_description": "修复 RVS 中 GM461-E1 Percipio Camera 外部点云流立即结束且 3D 视图无点云的问题，并补齐可诊断日志和自动验证。",
+  "status": "pending",
+  "feature_order": ["FEAT-001", "FEAT-002"],
+  "blocked_reason": null
+}

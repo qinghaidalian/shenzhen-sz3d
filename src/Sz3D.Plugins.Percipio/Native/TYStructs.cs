@@ -109,11 +109,10 @@ public struct TY_DEVICE_BASE_INFO
     [FieldOffset(368)]
     public TY_VERSION_INFO firmwareVersion;
 
+    // The native struct is a union of netInfo and usbInfo at offset 384. The CLR rejects
+    // overlapping string-marshaled fields, so only netInfo (the network-camera case) is mapped.
     [FieldOffset(384)]
     public TY_DEVICE_NET_INFO netInfo;
-
-    [FieldOffset(384)]
-    public TY_DEVICE_USB_INFO usbInfo;
 
     [FieldOffset(640)]
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]

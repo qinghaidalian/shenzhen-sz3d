@@ -163,6 +163,12 @@ public static class PercipioSDK
         ArgumentNullException.ThrowIfNull(iface);
         ArgumentException.ThrowIfNullOrWhiteSpace(ipAddress);
 
+        // GigE (GenTL) devices are only openable after the interface's device list has been
+        // refreshed; otherwise the SDK fails with TY_STATUS_INVALID_HANDLE (-1007).
+        var updateStatus = TYApi.TYUpdateDeviceList(iface.Handle);
+        if (updateStatus != TY_STATUS.OK)
+            return Result<PercipioDevice>.Fail($"Failed to update device list before opening '{ipAddress}': {TYApi.GetErrorString(updateStatus)}");
+
         var status = TYApi.TYOpenDeviceWithIP(iface.Handle, ipAddress, out var handle);
         if (status != TY_STATUS.OK)
             return Result<PercipioDevice>.Fail($"Failed to open device at '{ipAddress}': {TYApi.GetErrorString(status)}");

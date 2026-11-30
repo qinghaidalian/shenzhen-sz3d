@@ -1,0 +1,26 @@
+{
+  "project_type": "Windows WPF desktop application with .NET 10, isolated plugin DLLs, HelixToolkit SharpDX 3D rendering, and a native Percipio camport4 SDK wrapper.",
+  "language": "C# 13",
+  "build_system": "dotnet solution/project builds targeting net10.0-windows; PercipioSdkPath MSBuild property copies tycam.dll, tyimgproc.dll, and opencv_world4100.dll into the plugin and WPF plugins output.",
+  "test_framework": "xUnit 2.9.2; focused projects are tests/Sz3D.Plugins.Percipio.Tests and tests/Sz3D.Presentation.WPF.Tests.",
+  "build_command": "dotnet build Sz3D.sln -c Release --no-restore -p:PercipioSdkPath='C:\\Users\\aisha\\OneDrive\\デスクトップ\\3D视觉开发项目\\图漾相机\\camport4-main'",
+  "test_command": "dotnet test Sz3D.sln -c Release --no-build",
+  "verification_instructions": "Build the Percipio plugin and WPF project with the supplied SDK path, then build the solution and run the solution tests. Focused tests can be run with the two project paths and -c Release --no-restore. Confirm the WPF plugins output contains the plugin DLL and the three Percipio native DLLs. Do not claim hardware success from tests or ping/ListDevices.",
+  "snapshot_or_generated_files": "Build outputs under src/*/bin and WPF plugins are generated and must not be edited as source. No snapshots are required.",
+  "environment_constraints": "Workspace is d:/kiro/Sz3D on Windows. The SDK is outside the workspace at C:/Users/aisha/OneDrive/デスクトップ/3D视觉开发项目/图漾相机/camport4-main. Do not modify network configuration or hard-code the camera IP. Do not launch the WPF app as a substitute for user hardware validation.",
+  "contribution_requirements": "Keep the existing node ports and Trigger semantics. Use Result for recoverable SDK failures, log caught exceptions, preserve non-blocking stop and node-owned session cleanup, and do not add a point-cloud matching operator. Public APIs need XML documentation.",
+  "key_patterns": "PercipioCameraNode owns a background continuous task and CancellationTokenSource, publishes through ILivePointCloudPublisher, and uses ConnectOverride/FetchFrameOverride/PointCloudMapperOverride test seams. NodeEditorViewModel.UiContext currently forwards LogInfo/LogWarning/LogError directly to the injected log action. MainViewModel's log action appends to a WPF-bound ObservableCollection, so background node logging must be marshaled. LivePointCloudService already gates external sessions, drops late frames, marshals renderer callbacks, and supports StopAll.",
+  "relevant_files": [
+    "src/Sz3D.Presentation.WPF/ViewModels/NodeEditorViewModel.cs",
+    "src/Sz3D.Plugins.Percipio/Nodes/PercipioCameraNode.cs",
+    "src/Sz3D.Plugins.Percipio/PercipioDevice.cs",
+    "src/Sz3D.Plugins.Percipio/PercipioFrame.cs",
+    "src/Sz3D.Plugins.Percipio/Native/TYApi.cs",
+    "src/Sz3D.Plugins.Percipio/Native/TYStructs.cs",
+    "src/Sz3D.Presentation.WPF/Services/LivePointCloudService.cs",
+    "tests/Sz3D.Plugins.Percipio.Tests/PercipioCameraNodeTests.cs",
+    "tests/Sz3D.Presentation.WPF.Tests/ViewModels/NodeEditorViewModelOutputTests.cs",
+    "tests/Sz3D.Presentation.WPF.Tests/Services/LivePointCloudServiceTests.cs"
+  ],
+  "directory_structure": "src/Sz3D.Plugins.Percipio contains the native P/Invoke wrapper, device/frame types, and PercipioCameraNode; src/Sz3D.Presentation.WPF contains NodeEditorViewModel, MainViewModel, LivePointCloudService, and the HelixToolkit renderer bridge; tests mirror these projects. .agents/tasks/gm461-e1-pointcloud contains the plan and FEAT handoff artifacts."
+}

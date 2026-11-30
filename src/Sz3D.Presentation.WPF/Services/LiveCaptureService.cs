@@ -10,7 +10,7 @@ namespace Sz3D.Presentation.WPF.Services;
 /// 「停止」与「关闭应用」非阻塞地取消采集并释放设备，帧经 <see cref="System.Windows.Threading.Dispatcher"/>
 /// 封送回 UI 线程更新 2D 视图。
 /// </summary>
-public sealed class LiveCaptureService : ILiveFrameSink
+public sealed class LiveCaptureService : ILiveFrameSink, ILiveImagePublisher
 {
     /// <summary>采集侧目标帧率（源头限速）。</summary>
     private const int TargetFps = 15;
@@ -146,6 +146,14 @@ public sealed class LiveCaptureService : ILiveFrameSink
             _loop = null;
         }
         _marshal(() => _onCapturingChanged(false));
+    }
+
+    /// <inheritdoc />
+    /// <remarks>与本地摄像头帧共用限频与解码路径（如 3D 相机的彩色流）。</remarks>
+    public void PublishExternalImage(byte[] encodedImage)
+    {
+        ArgumentNullException.ThrowIfNull(encodedImage);
+        PushFrame(encodedImage);
     }
 
     /// <summary>后台线程产出的一帧：限频 → 解码判空 → 封送回 UI 线程更新 2D 视图。</summary>
